@@ -25,6 +25,44 @@ function log(line) {
   } catch (e) {}
 }
 
+// ---- котировки для тренажёра (серверный прокси + кэш) ----
+const PRICE_TTL = 5000;
+const priceCache = {};
+
+function fetchJson(url) {
+  return new Promise(function (resolve, reject) {
+    const req = require("https").get(url, { headers: { "User-Agent": "Mozilla/5.0" } }, function (res) {
+      let body = "";
+      res.on("data", function (c) { body += c; });
+      res.on("end", function () { try { resolve(JSON.parse(body)); } catch (e) { reject(e); } });
+    });
+    req.on("error", reject);
+    req.setTimeout(12000, function () { req.destroy(new Error("timeout")); });
+  });
+}
+
+async function getPrice(sym) {
+  let code = String(sym || "").toUpperCase();
+  if (!code) return null;
+  if (code === "FX") code = "EURUSD";
+  const now = Date.now();
+  if (priceCache[code] && now - priceCache[code].t < PRICE_TTL) return priceCache[code].v;
+  let v = null;
+  try {
+    if (code === "EURUSD") {
+      const d = await fetchJson("https://api.coinbase.com/v2/exchange-rates?currency=EUR");
+      const r = parseFloat(d.data.rates.USD);
+      if (r > 0) v = 1 / r;
+    } else {
+      const d = await fetchJson("https://data-api.binance.vision/api/v3/ticker/price?symbol=" + code);
+      const p = parseFloat(d.price);
+      if (p > 0) v = p;
+    }
+  } catch (e) { v = null; }
+  if (v) priceCache[code] = { t: now, v: v };
+  return v;
+}
+
 function serveFile(req, res) {
   let urlPath = decodeURIComponent(req.url.split("?")[0]);
   if (urlPath === "/") urlPath = "/index.html";
@@ -44,6 +82,18 @@ const server = http.createServer(function (req, res) {
   if (req.method === "GET" && req.url.indexOf("/health") === 0) {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, ts: Date.now() }));
+    return;
+  }
+  if (req.method === "GET" && req.url.indexOf("/api/price") === 0) {
+    const u = new URL(req.url, "http://x");
+    const sym = u.searchParams.get("sym") || "";
+    getPrice(sym).then(function (v) {
+      if (!v) { res.writeHead(404, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: false })); return; }
+      res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: true, sym: String(sym).toUpperCase(), price: v, ts: Date.now() }));
+    }).catch(function () {
+      res.writeHead(500, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: false }));
+    });
     return;
   }
   if (req.method === "POST" && req.url.indexOf("/callback/vk") === 0) {
