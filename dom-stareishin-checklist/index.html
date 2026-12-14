@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Чек-лист риск-менеджмента — Дом старейшин</title>
+<style>
+:root{--bg:#0d1230;--fg:#eef1ff;--acc:#f5a623;--mut:#9aa3c7;--card:#161c40;--line:#232a55}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:36px 18px}
+.wrap{max-width:700px;margin:0 auto}
+h1{font-size:29px;margin:0 0 6px;line-height:1.25}
+.sub{color:var(--mut);margin:0 0 26px}
+h2{font-size:18px;margin:30px 0 10px;border-left:3px solid var(--acc);padding-left:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px}
+.ttl{font-weight:700;font-size:16px;margin-bottom:4px}
+.note{color:var(--mut);font-size:14px}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;margin:10px 0}
+td,th{padding:11px 13px;border-bottom:1px solid var(--line);font-size:14px;text-align:left;vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:13px}
+tr:last-child td{border-bottom:none}
+ol,ul{padding-left:21px}li{margin-bottom:7px}
+.warn{background:#241a12;border:1px solid #4a3316;border-radius:12px;padding:14px 16px;font-size:14px;color:#f0c89a;margin:18px 0}
+.btn{display:inline-block;background:var(--acc);color:#12152e;font-weight:700;border-radius:10px;padding:13px 26px;text-decoration:none;font-size:16px;margin:6px 0}
+.btn2{display:inline-block;border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:12px 22px;text-decoration:none;font-size:15px;margin:6px 0}
+code{background:#0a0e24;padding:2px 6px;border-radius:5px;font-size:13px}
+.small{font-size:13px;color:var(--mut)}
+</style></head><body><div class="wrap">
+<h1>Чек-лист риск-менеджмента</h1>
+<p class="sub">12 пунктов, которые проверяются ДО каждого входа · проект «Дом старейшин»</p>
+
+<div class="card">
+<div class="ttl">Зачем этот чек-лист</div>
+<div class="note">Большинство убытков возникает не из-за неверного прогноза, а потому что прогноз не был связан с суммой. Чек-лист связывает решение и риск: пока все 12 пунктов пройдены, вход не выполняется.</div>
+</div>
+
+<div class="card">
+<div class="ttl">Как пользоваться</div>
+<div class="note">Откройте на телефоне или распечатайте. Перед каждой сделкой пройдите по пунктам. Один непройденный пункт — повод не входить, а не «рискнуть чуть-чуть».</div>
+</div>
+
+<h2>12 пунктов</h2>
+<table>
+<tr><th>№</th><th>Пункт</th><th>Что проверить</th></tr>
+<tr><td>1</td><td><b>Цена входа</b></td><td>Зафиксирована до входа, а не «примерно».</td></tr>
+<tr><td>2</td><td><b>Стоп</b></td><td>Задан ДО входа — там, где логика перестаёт работать, а не там, где больно.</td></tr>
+<tr><td>3</td><td><b>Размер позиции</b></td><td>Считается ОТ СТОПА, а не от желаемой прибыли.</td></tr>
+<tr><td>4</td><td><b>Риск на сделку</b></td><td>Не более 1–2% от депозита.</td></tr>
+<tr><td>5</td><td><b>Суммарный риск</b></td><td>Не более 5% от депозита на все открытые позиции.</td></tr>
+<tr><td>6</td><td><b>Число позиций</b></td><td>Не более 3 одновременно.</td></tr>
+<tr><td>7</td><td><b>Направление</b></td><td>Не более 2 позиций в одну сторону.</td></tr>
+<tr><td>8</td><td><b>Плечо</b></td><td>Ограничено. Риск считается с учётом плеча, не номинала.</td></tr>
+<tr><td>9</td><td><b>Ликвидация</b></td><td>Достаточно далеко. Ликвидация — не план выхода.</td></tr>
+<tr><td>10</td><td><b>Размер маржи</b></td><td>Не более 30% свободной маржи на одну позицию.</td></tr>
+<tr><td>11</td><td><b>Журнал</b></td><td>Дата, инструмент, направление, вход, стоп, результат.</td></tr>
+<tr><td>12</td><td><b>Разбор ошибки</b></td><td>После каждой сделки: где ошибся и почему проиграл.</td></tr>
+</table>
+
+<h2>Типовые ошибки новичка</h2>
+<ul>
+<li>Уверенность в прогнозе как причина увеличить размер — размер задаётся риском, а не уверенностью.</li>
+<li>Стоп «на потом». Если уровень не записан до входа, в момент эмоций он будет выбран неверно.</li>
+<li>Плечо выбрано под желаемую прибыль, а не под допустимый риск.</li>
+<li>Отсутствие журнала: через 30 сделок новичок повторяет одну и ту же ошибку, не замечая её.</li>
+<li>Несколько позиций в одну сторону: одно движение рынка закрывает убыток сразу по всем.</li>
+</ul>
+
+<h2>Когда позиция идёт против вас</h2>
+<ul>
+<li>Не добавляйте к убыточной позиции — это меняет риск, а не улучшает среднее.</li>
+<li>Не переносите стоп дальше, если логика входа изменилась: это не управление риском, а торг.</li>
+<li>Выход по заранее записанному плану, а не по текущему настроению.</li>
+</ul>
+
+<div class="warn"><b>Дисклеймер.</b> Материал носит образовательный характер и не является индивидуальной инвестиционной рекомендацией. Инвестиции связаны с риском потери капитала; доходность не гарантирована. Канал не связан с брокерами и биржами. Прошлые результаты не гарантируют будущей доходности.</div>
+
+<a class="btn" href="https://t.me/dom_stareishin_ai">Получить чек-лист в PDF</a>
+<a class="btn2" href="https://t.me/dom_stareishin">Открыть канал</a>
+
+<p class="small" style="margin-top:26px">Канал: @dom_stareishin · Ведёт Ева — ИИ-ассистент проекта, контент проверяет человек.</p>
+</div></body></html>

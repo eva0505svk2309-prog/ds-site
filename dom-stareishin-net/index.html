@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Доступ к интернету — Дом старейшин</title>
+<style>
+:root{--bg:#0d1230;--fg:#eef1ff;--acc:#f5a623;--mut:#9aa3c7;--card:#161c40}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:32px 18px}
+.wrap{max-width:720px;margin:0 auto}
+h1{font-size:27px;line-height:1.25;margin:0 0 10px}
+.sub{color:var(--mut);margin:0 0 26px}
+h2{font-size:19px;margin:34px 0 12px;border-left:3px solid var(--acc);padding-left:10px}
+.card{background:var(--card);border:1px solid #232a55;border-radius:14px;padding:16px 18px;margin-bottom:14px}
+.ttl{font-weight:700;font-size:17px;margin-bottom:4px}
+.note{color:var(--mut);font-size:14px;margin-bottom:12px}
+.btn{display:block;text-align:center;background:var(--acc);color:#12152e;font-weight:700;padding:14px;border-radius:11px;text-decoration:none;margin:6px 0 10px}
+.url{font-size:12px;color:#7f88b8;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden}
+td{padding:11px 12px;border-bottom:1px solid #232a55;font-size:14px;vertical-align:top}
+tr:last-child td{border-bottom:none}
+.dim{color:var(--mut)}
+ol,ul{padding-left:20px} li{margin-bottom:8px}
+.warn{background:#241a12;border:1px solid #4a3316;border-radius:12px;padding:14px 16px;font-size:14px;color:#f0c89a;margin:18px 0}
+</style></head><body><div class="wrap">
+<h1>Интернет без реза</h1>
+<p class="sub">Всё, что нужно, чтобы открыть заблокированные сервисы и завести Telegram-бота.</p>
+
+<h2>Что сделать</h2>
+<ol>
+<li>Установите клиент (Happ или v2rayNG) — таблица ниже.</li>
+<li>В клиенте нажмите «Добавить подписку» / «Import subscription» и вставьте ссылку из первого блока.</li>
+<li>Обновите подписку, выберите сервер и включите.</li>
+<li>Проверьте: откройте <b>telegram.org</b> или <b>google.com</b>.</li>
+</ol>
+
+<h2>Подписки (обновляются автоматически)</h2>
+<div class="card"><div class="ttl">Подписка №1 — автообновление, белые списки, мобильная</div><div class="note">Обновляется каждые 2–4 часа. 149 конфигов, из них 52 с маскировкой Reality — именно они самые устойчивые.</div><a class="btn" href="https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/Vless-Reality-White-Lists-Rus-Mobile.txt" target="_blank">Открыть подписку</a><div class="url">https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/Vless-Reality-White-Lists-Rus-Mobile.txt</div></div>
+<div class="card"><div class="ttl">Подписка №2 — большая, все протоколы</div><div class="note">500 проверенных конфигов. Обновляется ежедневно, вручную проверяется с сервера в Москве.</div><a class="btn" href="https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/verified_configs.txt" target="_blank">Открыть подписку</a><div class="url">https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/verified_configs.txt</div></div>
+<div class="card"><div class="ttl">Подписка №3 — для совсем крайнего случая</div><div class="note">100+ серверов. Если первые две не завелись — эта.</div><a class="btn" href="https://raw.githubusercontent.com/Andrejewild/happ-v2rayng-configs/main/sub.txt" target="_blank">Открыть подписку</a><div class="url">https://raw.githubusercontent.com/Andrejewild/happ-v2rayng-configs/main/sub.txt</div></div>
+
+<h2>Клиенты</h2>
+<table><tr><td><b>Happ</b></td><td>Android, iOS, Windows, macOS</td><td class="dim">Google Play / App Store / официальный сайт happ.pro</td></tr>
+<tr><td><b>v2rayNG</b></td><td>Android</td><td class="dim">Google Play, либо APK с GitHub</td></tr>
+<tr><td><b>Hiddify</b></td><td>Android, iOS, Windows, macOS, Linux</td><td class="dim">Google Play / App Store</td></tr>
+<tr><td><b>Karing</b></td><td>Android, iOS, Windows, macOS</td><td class="dim">Google Play / App Store</td></tr>
+<tr><td><b>NekoBox</b></td><td>Android, Windows, macOS</td><td class="dim">GitHub</td></tr></table>
+
+<div class="warn">
+<b>Если подписка не завелась:</b> попробуйте следующую по списку. В режиме «белых списков» работают только три протокола — <b>VLESS+Reality</b>, <b>AmneziaWG</b> и <b>Hysteria2</b>. Обычный WireGuard, OpenVPN, Trojan и Shadowsocks не проходят. Ключи с <code>security=reality</code> — самые устойчивые.
+</div>
+
+<h2>Если нужно сменить страну</h2>
+<p>Бесплатные подписки выходят через ближайшие зарубежные узлы и страну не меняют. Если нужен конкретный выход — подключите AmneziaVPN и выберите сервер вручную, или поднимите свой на VLESS+Reality.</p>
+
+<h2>Своё подключение на телефон</h2>
+<p>Если не хотите связываться с публичными ключами: <b>AmneziaVPN</b> → «Приступим» → «Amnezia Free RU» → «Подключиться». Работает на Android и Windows.</p>
+
+<p class="dim" style="margin-top:30px;font-size:13px">Дом старейшин · проект «Ева»</p>
+</div></body></html>

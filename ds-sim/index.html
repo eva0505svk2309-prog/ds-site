@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Тренажёр — Дом старейшин</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{
+  --bg:#0d1330; --bg2:#131c42; --gold:#e8c477; --gold2:#c9a24a;
+  --tx:#eef1fb; --mut:#9aa5c8; --ok:#4fd18b; --bad:#f16b6b; --line:rgba(232,196,119,.18);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  background:radial-gradient(120% 90% at 50% 0%,#1a2555 0%,var(--bg) 60%);
+  color:var(--tx);min-height:100vh;padding-bottom:24px}
+.wrap{max-width:520px;margin:0 auto;padding:16px 14px 28px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.02));
+  border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
+.hdr{text-align:center;padding:10px 0 6px}
+.hdr h1{margin:0;font-size:19px;letter-spacing:.4px;color:var(--gold);font-weight:700}
+.hdr p{margin:6px 0 0;font-size:12px;color:var(--mut);line-height:1.5}
+.bal{display:flex;align-items:baseline;justify-content:space-between}
+.bal b{font-size:26px;color:var(--gold);font-weight:700}
+.bal span{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.7px}
+.lbl{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.7px;margin-bottom:7px}
+.row{display:flex;gap:8px}
+select,input{flex:1;background:#0a1030;border:1px solid var(--line);color:var(--tx);
+  border-radius:11px;padding:12px;font-size:15px;font-family:inherit;outline:none}
+select:focus,input:focus{border-color:var(--gold2)}
+.chips{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}
+.chip{background:rgba(232,196,119,.1);border:1px solid var(--line);color:var(--gold);
+  padding:7px 13px;border-radius:999px;font-size:13px;cursor:pointer}
+.chip.on{background:var(--gold);color:#12183a;font-weight:700}
+.btn{width:100%;border:0;border-radius:13px;padding:15px;font-size:16px;font-weight:700;
+  cursor:pointer;font-family:inherit;margin-top:10px}
+.buy{background:linear-gradient(135deg,var(--gold),var(--gold2));color:#11183c}
+.sell{background:linear-gradient(135deg,#3a5bd9,#24388f);color:#eef1fb}
+.ghost{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--tx)}
+.btn:disabled{opacity:.45}
+.pnl{font-size:30px;font-weight:800;margin:6px 0 2px}
+.up{color:var(--ok)} .down{color:var(--bad)}
+.kv{display:flex;justify-content:space-between;font-size:14px;padding:7px 0;
+  border-bottom:1px dashed rgba(255,255,255,.07)}
+.kv:last-child{border-bottom:0}
+.kv span{color:var(--mut)}
+.kv b{font-weight:600}
+.rev{font-size:14px;line-height:1.65;color:#dfe4f7}
+.rev li{margin:7px 0}
+.warn{background:rgba(241,107,107,.09);border:1px solid rgba(241,107,107,.3);
+  border-radius:11px;padding:11px;font-size:12.5px;color:#ffc4c4;line-height:1.55}
+.note{font-size:11.5px;color:var(--mut);line-height:1.6;text-align:center;margin-top:14px}
+.hide{display:none!important}
+.live{font-size:11px;color:var(--ok);display:inline-block;margin-left:6px}
+.spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.25);
+  border-top-color:var(--gold);border-radius:50%;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hdr">
+    <h1>ТРЕНАЖЁР</h1>
+    <p>Виртуальные баллы. Реальные котировки.<br>Ошибка стоит баллов, а не денег.</p>
+  </div>
+
+  <!-- ЭКРАН 1: ВЫБОР -->
+  <div id="scr-pick">
+    <div class="card">
+      <div class="bal"><span>Виртуальный баланс</span><b id="bal">100 000</b></div>
+    </div>
+
+    <div class="card">
+      <div class="lbl">Инструмент</div>
+      <select id="sym">
+        <option value="BTC">BTC — Bitcoin</option>
+        <option value="ETH">ETH — Ethereum</option>
+        <option value="SOL">SOL — Solana</option>
+        <option value="XAU">XAU — Золото</option>
+        <option value="BNB">BNB — BNB</option>
+        <option value="XRP">XRP — Ripple</option>
+        <option value="DOGE">DOGE — Dogecoin</option>
+        <option value="TON">TON — Toncoin</option>
+        <option value="EURUSD">EURUSD — Евро/доллар</option>
+      </select>
+
+      <div class="lbl" style="margin-top:14px">Плечо</div>
+      <div class="chips" id="levs"></div>
+
+      <div class="lbl" style="margin-top:14px">Маржа (баллы)</div>
+      <input id="margin" type="number" value="1000" min="100" step="100">
+      <div class="chips">
+        <div class="chip" data-m="500">500</div>
+        <div class="chip" data-m="1000">1 000</div>
+        <div class="chip" data-m="5000">5 000</div>
+        <div class="chip" data-m="10000">10 000</div>
+      </div>
+
+      <div class="row" style="margin-top:14px">
+        <button class="btn buy" id="bLong">Купить (лонг)</button>
+        <button class="btn sell" id="bShort">Продать (шорт)</button>
+      </div>
+      <button class="btn ghost" id="bInfo">Котировки и правила</button>
+    </div>
+
+    <div class="card hide" id="info">
+      <div class="lbl">Как считается результат</div>
+      <div class="kv"><span>Баланс старт</span><b>100 000 баллов</b></div>
+      <div class="kv"><span>Максимум плеча</span><b>5x</b></div>
+      <div class="kv"><span>Комиссия</span><b>0,035% от маржи</b></div>
+      <div class="kv"><span>Стоп и цель</span><b>задаёте вы — в разборе</b></div>
+      <p class="rev" style="margin-top:10px">Маржа не уменьшает баланс сразу: она фиксирует размер позиции.
+        При закрытии списывается комиссия, а результат добавляется к балансу.</p>
+      <div class="warn" style="margin-top:10px">Тренажёр не связан с реальными деньгами и не является
+        инвестиционной рекомендацией. Котировки обновляются с задержкой.</div>
+    </div>
+  </div>
+
+  <!-- ЭКРАН 2: ПОЗИЦИЯ -->
+  <div id="scr-pos" class="hide">
+    <div class="card">
+      <div class="bal" style="margin-bottom:10px">
+        <span id="posTitle">Позиция</span>
+        <b id="pnl">0</b>
+      </div>
+      <div class="kv"><span>Вход</span><b id="pEntry">—</b></div>
+      <div class="kv"><span>Текущая цена</span><b id="pCur">—</b></div>
+      <div class="kv"><span>Размер</span><b id="pSize">—</b></div>
+      <div class="kv"><span>Маржа / плечо</span><b id="pM">—</b></div>
+      <div class="kv"><span>Баланс</span><b id="pBal">—</b></div>
+      <button class="btn ghost" id="bClose">Закрыть позицию и получить разбор</button>
+    </div>
+  </div>
+
+  <!-- ЭКРАН 3: РАЗБОР -->
+  <div id="scr-rev" class="hide">
+    <div class="card">
+      <div class="lbl">Результат сделки</div>
+      <div class="pnl" id="rPnl">0</div>
+      <div class="kv"><span>Вход → выход</span><b id="rMove">—</b></div>
+      <div class="kv"><span>Комиссия</span><b id="rFee">—</b></div>
+      <div class="kv"><span>Баланс</span><b id="rBal">—</b></div>
+    </div>
+    <div class="card">
+      <div class="lbl">Разбор</div>
+      <ul class="rev" id="rList"></ul>
+    </div>
+    <div class="card">
+      <div class="lbl">Что дальше</div>
+      <div class="rev" id="rNext"></div>
+      <button class="btn buy" id="bAgain">Следующая сделка</button>
+      <button class="btn ghost" id="bChat">Получить разбор в боте</button>
+    </div>
+  </div>
+
+  <div class="note">
+    «Дом старейшин» · тренажёр работает на виртуальных баллах<br>
+    Данные: <span id="srcNote">котировки обновляются автоматически</span>
+  </div>
+</div>
+
+<script>
+(function(){
+  const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+  if (tg) { try { tg.ready(); tg.expand(); } catch(e){} }
+
+  const START_BAL = 100000, MAXLEV = 5, FEE = 0.00035;
+  const SYMS = {BTC:'BTCUSDT',ETH:'ETHUSDT',SOL:'SOLUSDT',XAU:'PAXGUSDT',BNB:'BNBUSDT',
+    XRP:'XRPUSDT',DOGE:'DOGEUSDT',TON:'TONUSDT',EURUSD:'FX'};
+
+  // ---- состояние в localStorage по telegram user id ----
+  function uid(){ return (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? String(tg.initDataUnsafe.user.id) : 'anon'; }
+  function key(){ return 'ds_sim_'+uid(); }
+  function load(){
+    try{ const s=JSON.parse(localStorage.getItem(key())||'null'); if(s) return s; }catch(e){}
+    return {balance:START_BAL, pos:null, history:[], uid:uid()};
+  }
+  function save(s){ try{ localStorage.setItem(key(), JSON.stringify(s)); }catch(e){} }
+
+  let S = load();
+  let lev = 2, timer=null, pendingClose=null;
+
+  const $ = id => document.getElementById(id);
+  const fmt = n => (n<0?'−':'') + Math.abs(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
+  const px = n => Number(n).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:4});
+
+  // ---- котировки: CORS-прокси ----
+  async function getPrice(sym){
+    const code = SYMS[sym]; if(!code) return null;
+    const fns = code==='FX' ? [
+      ()=>fetch('https://api.coinbase.com/v2/exchange-rates?currency=EUR').then(r=>r.json()).then(d=>parseFloat(d.data.rates.USD))
+    ] : [
+      ()=>fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol='+code).then(r=>r.json()).then(d=>parseFloat(d.price)),
+      ()=>fetch('https://api.coinbase.com/v2/prices/'+code.replace('USDT','')+'-USD/spot').then(r=>r.json()).then(d=>parseFloat(d.data.amount)),
+      ()=>fetch('https://www.okx.com/api/v5/market/ticker?instId='+code.replace('USDT','-USDT')).then(r=>r.json()).then(d=>parseFloat(d.data[0].last))
+    ];
+    for(const f of fns){ try{ const v=await f(); if(v && isFinite(v) && v>0) return v; }catch(e){} }
+    return null;
+  }
+
+  // ---- экраны ----
+  function show(id){
+    ['scr-pick','scr-pos','scr-rev'].forEach(x=>$(x).classList.add('hide'));
+    $(id).classList.remove('hide');
+    window.scrollTo(0,0);
+  }
+  function render(){
+    $('bal').textContent = Math.round(S.balance).toLocaleString('ru-RU');
+    if(S.pos){
+      const p=S.pos;
+      $('posTitle').textContent = (p.side==='long'?'ЛОНГ ':'ШОРТ ')+p.sym;
+      const v = p.cur!=null ? p.cur : p.entry;
+      const pnl = (v-p.entry)*p.size*(p.side==='long'?1:-1);
+      const el=$('pnl');
+      el.textContent = (pnl>=0?'+':'−')+Math.abs(pnl).toLocaleString('ru-RU',{maximumFractionDigits:2})+' баллов';
+      el.className = 'pnl '+(pnl>=0?'up':'down');
+      $('pEntry').textContent = px(p.entry);
+      $('pCur').textContent  = px(v);
+      $('pSize').textContent = px(p.size);
+      $('pM').textContent    = p.margin.toLocaleString('ru-RU')+' / '+p.lev+'x';
+      $('pBal').textContent = Math.round(S.balance).toLocaleString('ru-RU')+' баллов';
+    }
+  }
+
+  // ---- выбор ----
+  function buildLevs(){
+    const box=$('levs'); box.innerHTML='';
+    [1,2,3,5].forEach(l=>{
+      const c=document.createElement('div'); c.className='chip'+(l===lev?' on':'');
+      c.textContent=l+'x'; c.onclick=()=>{ lev=l; buildLevs(); };
+      box.appendChild(c);
+    });
+  }
+  buildLevs();
+  document.querySelectorAll('[data-m]').forEach(c=>{
+    c.onclick=()=>{ $('margin').value=c.dataset.m; };
+  });
+
+  // ---- открытие позиции ----
+  async function open(side){
+    const sym=$('sym').value;
+    const margin=Math.max(100, Math.min(10000, Number($('margin').value)||1000));
+    $('bLong').disabled=$('bShort').disabled=true;
+    $('bLong').innerHTML='<span class="spin"></span>'; $('bShort').innerHTML='<span class="spin"></span>';
+    const entry=await getPrice(sym);
+    $('bLong').disabled=$('bShort').disabled=false;
+    $('bLong').textContent='Купить (лонг)'; $('bShort').textContent='Продать (шорт)';
+    if(!entry){ alert('Не удалось получить котировку. Попробуйте другой инструмент.'); return; }
+    if(S.pos){ alert('Позиция уже открыта. Сначала закройте её.'); return; }
+    if(margin>S.balance){ alert('Недостаточно баллов: доступно '+Math.round(S.balance)); return; }
+    const size = margin*lev/entry;
+    S.pos = {sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry, opened:Date.now()};
+    save(S); render(); show('scr-pos'); startPoll();
+  }
+  $('bLong').onclick=()=>open('long');
+  $('bShort').onclick=()=>open('short');
+  $('bInfo').onclick=()=>$('info').classList.toggle('hide');
+  $('bAgain').onclick=()=>{ show('scr-pick'); render(); };
+
+  // ---- опрос цены ----
+  function startPoll(){
+    if(timer) clearInterval(timer);
+    timer=setInterval(async()=>{
+      if(!S.pos) { clearInterval(timer); timer=null; return; }
+      const v=await getPrice(S.pos.sym);
+      if(v){ S.pos.cur=v; save(S); render(); }
+    }, 5000);
+  }
+
+  // ---- закрытие + разбор ----
+  $('bClose').onclick=async()=>{
+    const p=S.pos; if(!p) return;
+    const cur=await getPrice(p.sym) || p.cur || p.entry;
+    const pnl=(cur-p.entry)*p.size*(p.side==='long'?1:-1);
+    const fee=p.margin*FEE;
+    S.balance += pnl - fee;
+    const rec={sym:p.sym,side:p.side,entry:p.entry,exit:cur,pnl:Math.round(pnl*100)/100,
+               fee:Math.round(fee*100)/100,lev:p.lev,margin:p.margin,closed:new Date().toISOString()};
+    S.history.push(rec);
+    S.last=rec; S.pos=null; save(S);
+    if(timer){clearInterval(timer); timer=null;}
+    showReview(rec);
+  };
+
+  function showReview(rec){
+    const el=$('rPnl');
+    el.textContent=(rec.pnl>=0?'+':'−')+Math.abs(rec.pnl).toLocaleString('ru-RU',{maximumFractionDigits:2})+' баллов';
+    el.className='pnl '+(rec.pnl>=0?'up':'down');
+    $('rMove').textContent=px(rec.entry)+' → '+px(rec.exit);
+    $('rFee').textContent=px(rec.fee)+' баллов';
+    $('rBal').textContent=Math.round(S.balance).toLocaleString('ru-RU')+' баллов';
+    const items=review(rec);
+    $('rList').innerHTML=items.map(t=>'<li>'+t+'</li>').join('');
+    $('rNext').innerHTML= nextText(rec);
+    show('scr-rev');
+  }
+
+  function review(p){
+    const out=[]; const move=Math.abs(p.exit-p.entry)/p.entry*100;
+    if(p.lev>3) out.push('<b>Плечо '+p.lev+'x выше рабочего диапазона (до 3x).</b> При таком плече риск растёт быстрее, чем время на осознанное решение — на первой ошибке маржа обнуляется.');
+    if(p.side==='long'&&p.pnl<0) out.push('<b>Лонг без стопа.</b> Цена пошла против, а ограничение риска не было задано заранее, поэтому убыток определился не вашим решением, а ходом рынка.');
+    if(p.side==='short'&&p.pnl<0) out.push('<b>Шорт без стопа.</b> Рост против позиции не был ограничен, и выход произошёл по факту закрытия, а не по заранее поставленному уровню.');
+    if(p.pnl>0&&p.lev>3) out.push('<b>Плюс на высоком плече.</b> Результат получен на риске, который не переносится на серию сделок: одна такая сделка может обнулить несколько удачных.');
+    if(move>2.5) out.push('<b>Движение '+move.toFixed(1)+'%.</b> Это крупный ход. Проверьте, был ли он следствием новости, и была ли у вас цель под него.');
+    if(!out.length) out.push('<b>Сделка в рамках риск-рамки.</b> Плечо умеренное, размер соответствует депозиту, движение в пределах обычного. Так держать и дальше.');
+    out.push('<b>На следующей сделке</b> заранее запишите стоп и цель — тогда разбор будет предметным, а не постфактум.');
+    return out;
+  }
+
+  function nextText(p){
+    if(p.pnl<0) return 'Минус — это не ошибка, это информация. Ошибка — зайти без плана. Откройте ту же сделку с заранее записанным стопом: разница видна сразу.';
+    return 'Плюс зафиксирован. Проверьте, повторился бы он на серии: тот же вход, тот же размер, тот же стоп. Если да — это система, если нет — удача.';
+  }
+
+  // ---- отправка в бота ----
+  function toBot(){
+    const l=S.last; if(!l) return;
+    const txt='Разбор тренажёра: '+l.side.toUpperCase()+' '+l.sym+' '+l.entry.toFixed(4)+'→'+l.exit.toFixed(4)+
+              ' результат '+l.pnl.toFixed(2)+' баллов, плечо '+l.lev+'x';
+    if(tg && tg.sendData){
+      try{ tg.sendData(txt); $('bChat').innerHTML='Отправлено в бота ✓'; return; }catch(e){}
+    }
+    // fallback: deep link
+    const v=Math.round(l.pnl); const url='https://t.me/dom_stareishin_ai?start=sim_'+l.sym+'_'+(v<0?'m':'')+Math.abs(v);
+    if(tg && tg.openTelegramLink){ tg.openTelegramLink(url); } else { window.open(url,'_blank'); }
+  }
+  $('bChat').onclick=toBot;
+
+  // ---- старт ----
+  render();
+  if(S.pos){ render(); show('scr-pos'); startPoll(); }
+  if(!tg){ $('srcNote').textContent='открыто в браузере — Telegram-функции недоступны'; }
+})();
+</script>
+</body>
+</html>
