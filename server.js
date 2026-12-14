@@ -1,0 +1,85 @@
+import http from "http";
+import fs from "fs";
+import path from "path";
+
+const PORT = process.env.PORT || 8080;
+const ROOT = process.cwd();
+const SECRET = (process.env.VK_CALLBACK_SECRET || "").trim();
+const LOG = process.env.VK_LOG_PATH || "/data/vk_callback.log";
+
+const MIME = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+  ".svg": "image/svg+xml", ".webp": "image/webp", ".ico": "image/x-icon",
+  ".pdf": "application/pdf", ".txt": "text/plain; charset=utf-8",
+  ".woff": "font/woff", ".woff2": "font/woff2",
+};
+
+function log(line) {
+  const rec = new Date().toISOString() + " " + line;
+  console.log(rec);
+  try {
+    fs.mkdirSync(path.dirname(LOG), { recursive: true });
+    fs.appendFileSync(LOG, rec + "\n");
+  } catch (e) {}
+}
+
+function serveFile(req, res) {
+  let urlPath = decodeURIComponent(req.url.split("?")[0]);
+  if (urlPath === "/") urlPath = "/index.html";
+  let file = path.normalize(path.join(ROOT, urlPath));
+  if (!file.startsWith(ROOT)) { res.writeHead(403); res.end("forbidden"); return; }
+  fs.stat(file, (err, st) => {
+    if (!err && st.isDirectory()) file = path.join(file, "index.html");
+    fs.readFile(file, (e2, buf) => {
+      if (e2) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("not found"); return; }
+      res.writeHead(200, { "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream" });
+      res.end(buf);
+    });
+  });
+}
+
+const server = http.createServer((req, res) => {
+  if (req.method === "GET" && req.url.startsWith("/health")) {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, ts: Date.now() }));
+    return;
+  }
+  if (req.method === "POST" && req.url.startsWith("/callback/vk")) {
+    let body = "";
+    req.on("data", (c) => { body += c; if (body.length > 1000000) req.destroy(); });
+    req.on("end", () => {
+      const secret = req.headers["x-vk-secret"] || "";
+      if (SECRET && secret !== SECRET) {
+        log("callback: неверный секрет");
+        res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("forbidden");
+        return;
+      }
+      let data = {};
+      try { data = JSON.parse(body || "{}"); } catch (e) { data = { raw: body.slice(0, 500) }; }
+      if (data.type === "confirmation") {
+        log("callback: confirmation group_id=" + data.group_id);
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("ok");
+        return;
+      }
+      log("callback: событие " + (data.type || "?") + " " + JSON.stringify(data).slice(0, 300));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    return;
+  }
+  if (req.method === "GET" && req.url.startsWith("/vk/callback/log")) {
+    try {
+      const txt = fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf-8") : "";
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end(txt.slice(-5000));
+    } catch (e) { res.writeHead(500); res.end("err"); }
+    return;
+  }
+  serveFile(req, res);
+});
+
+server.listen(PORT, "0.0.0.0", () => log("ds-site server on port " + PORT));
