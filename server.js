@@ -1,6 +1,6 @@
-import http from "http";
-import fs from "fs";
-import path from "path";
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
 
 const PORT = process.env.PORT || 8080;
 const ROOT = process.cwd();
@@ -30,9 +30,9 @@ function serveFile(req, res) {
   if (urlPath === "/") urlPath = "/index.html";
   let file = path.normalize(path.join(ROOT, urlPath));
   if (!file.startsWith(ROOT)) { res.writeHead(403); res.end("forbidden"); return; }
-  fs.stat(file, (err, st) => {
+  fs.stat(file, function (err, st) {
     if (!err && st.isDirectory()) file = path.join(file, "index.html");
-    fs.readFile(file, (e2, buf) => {
+    fs.readFile(file, function (e2, buf) {
       if (e2) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); res.end("not found"); return; }
       res.writeHead(200, { "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream" });
       res.end(buf);
@@ -40,16 +40,16 @@ function serveFile(req, res) {
   });
 }
 
-const server = http.createServer((req, res) => {
-  if (req.method === "GET" && req.url.startsWith("/health")) {
+const server = http.createServer(function (req, res) {
+  if (req.method === "GET" && req.url.indexOf("/health") === 0) {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, ts: Date.now() }));
     return;
   }
-  if (req.method === "POST" && req.url.startsWith("/callback/vk")) {
+  if (req.method === "POST" && req.url.indexOf("/callback/vk") === 0) {
     let body = "";
-    req.on("data", (c) => { body += c; if (body.length > 1000000) req.destroy(); });
-    req.on("end", () => {
+    req.on("data", function (c) { body += c; if (body.length > 1000000) req.destroy(); });
+    req.on("end", function () {
       const secret = req.headers["x-vk-secret"] || "";
       if (SECRET && secret !== SECRET) {
         log("callback: неверный секрет");
@@ -71,7 +71,7 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.method === "GET" && req.url.startsWith("/vk/callback/log")) {
+  if (req.method === "GET" && req.url.indexOf("/vk/callback/log") === 0) {
     try {
       const txt = fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf-8") : "";
       res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
@@ -82,4 +82,4 @@ const server = http.createServer((req, res) => {
   serveFile(req, res);
 });
 
-server.listen(PORT, "0.0.0.0", () => log("ds-site server on port " + PORT));
+server.listen(PORT, "0.0.0.0", function () { log("ds-site server on port " + PORT); });
