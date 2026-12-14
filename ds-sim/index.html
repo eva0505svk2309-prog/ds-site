@@ -192,12 +192,17 @@ select:focus,input:focus{border-color:var(--gold2)}
   // ---- котировки: CORS-прокси ----
   async function getPrice(sym){
     const code = SYMS[sym]; if(!code) return null;
+    // 1) собственный прокси с кэшем (основной источник)
+    try{
+      const r = await fetch('/api/price?sym='+encodeURIComponent(code));
+      if(r.ok){ const d = await r.json(); if(d && d.ok && d.price>0) return Number(d.price); }
+    }catch(e){}
+    // 2) прямые источники как резерв
     const fns = code==='FX' ? [
-      ()=>fetch('https://api.coinbase.com/v2/exchange-rates?currency=EUR').then(r=>r.json()).then(d=>parseFloat(d.data.rates.USD))
+      ()=>fetch('https://api.coinbase.com/v2/exchange-rates?currency=EUR').then(r=>r.json()).then(d=>1/parseFloat(d.data.rates.USD))
     ] : [
       ()=>fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol='+code).then(r=>r.json()).then(d=>parseFloat(d.price)),
-      ()=>fetch('https://api.coinbase.com/v2/prices/'+code.replace('USDT','')+'-USD/spot').then(r=>r.json()).then(d=>parseFloat(d.data.amount)),
-      ()=>fetch('https://www.okx.com/api/v5/market/ticker?instId='+code.replace('USDT','-USDT')).then(r=>r.json()).then(d=>parseFloat(d.data[0].last))
+      ()=>fetch('https://api.coinbase.com/v2/prices/'+code.replace('USDT','')+'-USD/spot').then(r=>r.json()).then(d=>parseFloat(d.data.amount))
     ];
     for(const f of fns){ try{ const v=await f(); if(v && isFinite(v) && v>0) return v; }catch(e){} }
     return null;
