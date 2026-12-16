@@ -163,6 +163,10 @@ select:focus,input:focus{border-color:var(--gold2)}
       <ul class="rev" id="rList"></ul>
     </div>
     <div class="card">
+      <div class="lbl">Разбор ИИ</div>
+      <ul class="rev" id="rAi"></ul>
+    </div>
+    <div class="card">
       <div class="lbl">Что дальше</div>
       <div class="rev" id="rNext"></div>
       <button class="btn buy" id="bAgain">Следующая сделка</button>
@@ -321,6 +325,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     $('rList').innerHTML=items.map(t=>'<li>'+t+'</li>').join('');
     $('rNext').innerHTML= nextText(rec);
     show('scr-rev');
+    aiReview(rec);
   }
 
   function review(p){
@@ -333,6 +338,29 @@ select:focus,input:focus{border-color:var(--gold2)}
     if(!out.length) out.push('<b>Сделка в рамках риск-рамки.</b> Плечо умеренное, размер соответствует депозиту, движение в пределах обычного. Так держать и дальше.');
     out.push('<b>На следующей сделке</b> заранее запишите стоп и цель — тогда разбор будет предметным, а не постфактум.');
     return out;
+  }
+
+// ---- ИИ-разбор: цифры считает сервер, текст объясняет модель ----
+  async function aiReview(rec){
+    const box=$('rAi');
+    if(!box) return;
+    box.innerHTML='<li>ИИ-разбор готовится…</li>';
+    try{
+      const r=await fetch('/api/ai-review',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({uid:uid(),sym:rec.sym,side:rec.side,entry:rec.entry,exit:rec.exit,
+          pnl:rec.pnl,fee:rec.fee,lev:rec.lev,margin:rec.margin})});
+      const d=await r.json();
+      if(d && d.ok && d.text){
+        const nums=(d.numbers||'').split('\n');
+        const items=nums.map(t=>'<li>'+t+'</li>').join('');
+        const text=String(d.text).split(/\n{2,}/).map(p=>'<p>'+p.replace(/\n/g,'<br>')+'</p>').join('');
+        box.innerHTML=items+text;
+      } else {
+        box.innerHTML='<li>'+((d&&d.error)?d.error:'ИИ-разбор недоступен.')+' Числа сделки выше — точный расчёт.</li>';
+      }
+    }catch(e){
+      box.innerHTML='<li>ИИ-разбор недоступен: связь с сервером прервана. Числа сделки выше — точный расчёт.</li>';
+    }
   }
 
   function nextText(p){
