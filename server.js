@@ -147,7 +147,7 @@ function computeTrade(t) {
   const priceMovePct = ((exit_ - entry) / entry) * 100;
   const movePct = priceMovePct * (side === "long" ? 1 : -1);
   const liq = liqPrice(side, entry, lev);
-  const liqDist = liq ? ((liq - entry) / entry) * (side === "long" ? 100 : -100) : null;
+  const liqDist = liq ? ((liq - entry) / entry) * 100 : null;
   const stopMove = 0.05 / lev;                    // риск-рамка: 5% маржи
   const stop = side === "short" ? entry * (1 + stopMove) : entry * (1 - stopMove);
   const take = side === "short" ? entry * (1 - 2 * stopMove) : entry * (1 + 2 * stopMove);
@@ -204,7 +204,7 @@ const AI_PROMPT = [
 function ruleReview(c) {
   const L = [];
   const dir = c.side === "short" ? "шорт" : "лонг";
-  const win = c.move_pct >= 0;
+  const win = c.pnl >= 0;
 
   L.push("1) Что произошло. " + dir.toUpperCase() + " " + (c.sym || "") + ": вошли по " +
     c.entry.toFixed(4) + ", закрылись по " + c.exit.toFixed(4) + ". Цена прошла " +
