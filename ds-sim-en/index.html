@@ -351,8 +351,10 @@ select:focus,input:focus{border-color:var(--gold2)}
       if(d && d.ok && d.text){
         const nums=(d.numbers||'').split('\n');
         const items=nums.map(t=>'<li>'+t+'</li>').join('');
-        const text=String(d.text).split(/\n{2,}/).map(p=>'<p>'+p.replace(/\n/g,'<br>')+'</p>').join('');
-        box.innerHTML=items+text;
+        const fmt=function(txt){ return String(txt).split(/\n{2,}/).map(p=>'<p>'+p.replace(/\n/g,'<br>')+'</p>').join(''); };
+        let html=items+fmt(d.text);
+        if(d.extra) html+='<li>— AI note —</li>'+fmt(d.extra);
+        box.innerHTML=html;
       } else {
         box.innerHTML='<li>'+((d&&d.error)?d.error:'AI review is unavailable.')+' The trade figures above are an exact calculation.</li>';
       }
