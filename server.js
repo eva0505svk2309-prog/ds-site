@@ -208,8 +208,8 @@ function ruleReview(c) {
 
   L.push("1) Что произошло. " + dir.toUpperCase() + " " + (c.sym || "") + ": вошли по " +
     c.entry.toFixed(4) + ", закрылись по " + c.exit.toFixed(4) + ". Цена прошла " +
-    (c.price_move_pct >= 0 ? "+" : "") + c.price_move_pct.toFixed(2) + "%, по позиции это " +
-    (win ? "плюс" : "минус") + " " + Math.abs(c.move_pct).toFixed(2) + "%. Итог по сделке: " +
+    (c.price_move_pct >= 0 ? "+" : "") + c.price_move_pct.toFixed(2) + "%, это " +
+    (c.move_pct >= 0 ? "плюс" : "минус") + " " + Math.abs(c.move_pct).toFixed(2) + "% по позиции. Итог по сделке: " +
     (c.pnl >= 0 ? "+" : "") + c.pnl.toFixed(2) + " баллов" +
     (c.roi_pct !== null ? ", это " + (c.roi_pct >= 0 ? "+" : "") + c.roi_pct.toFixed(1) + "% от маржи." : "."));
 
@@ -233,7 +233,7 @@ function ruleReview(c) {
     c.recommended_take.toFixed(4) + " (" + takeGap.toFixed(2) + "% от входа).");
   if (c.liq) {
     L.push("Ликвидация при " + c.lev.toFixed(0) + "x — " + c.liq.toFixed(4) + ", это " +
-      (c.liq_distance_pct >= 0 ? "+" : "") + c.liq_distance_pct.toFixed(1) + "% от входа. " +
+      Math.abs(c.liq_distance_pct).toFixed(1) + "% от входа " + (c.side === "short" ? "вверх" : "вниз") + ". " +
       (c.stop_beyond_liq
         ? "Защитный уровень по рамке оказался за ликвидацией — при таком плече рамку надо сузить."
         : "Защитный уровень стоит до ликвидации, то есть срабатывает первым."));
