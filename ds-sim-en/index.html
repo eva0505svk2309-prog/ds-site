@@ -124,7 +124,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       <div class="lbl">How the result is calculated</div>
       <div class="kv"><span>Starting balance</span><b>100 000 points</b></div>
       <div class="kv"><span>Max leverage</span><b>5x</b></div>
-      <div class="kv"><span>Fee</span><b>0,035% от маржи</b></div>
+      <div class="kv"><span>Fee</span><b>0.035% of margin</b></div>
       <div class="kv"><span>Stop and target</span><b>you set them — in the review</b></div>
       <p class="rev" style="margin-top:10px">Margin does not reduce the balance right away: it fixes the position size. On close, the fee is deducted and the result is added to the balance.</p>
       <div class="warn" style="margin-top:10px">The simulator is not connected to real money and is not investment advice. Quotes update with a delay.</div>
@@ -143,7 +143,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       <div class="kv"><span>Size</span><b id="pSize">—</b></div>
       <div class="kv"><span>Margin / leverage</span><b id="pM">—</b></div>
       <div class="kv"><span>Balance</span><b id="pBal">—</b></div>
-      <button class="btn ghost" id="bClose">Close position и получить разбор</button>
+      <button class="btn ghost" id="bClose">Close position and get the review</button>
     </div>
   </div>
 
@@ -161,6 +161,10 @@ select:focus,input:focus{border-color:var(--gold2)}
       <ul class="rev" id="rList"></ul>
     </div>
     <div class="card">
+      <div class="lbl">AI review</div>
+      <ul class="rev" id="rAi"></ul>
+    </div>
+    <div class="card">
       <div class="lbl">What is next</div>
       <div class="rev" id="rNext"></div>
       <button class="btn buy" id="bAgain">Next trade</button>
@@ -170,7 +174,7 @@ select:focus,input:focus{border-color:var(--gold2)}
 
   <div class="note">
     «Elders' House» · the simulator runs on virtual points<br>
-    Данные: <span id="srcNote">quotes update automatically</span>
+    Data: <span id="srcNote">quotes update automatically</span>
   </div>
 </div>
 
@@ -186,7 +190,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     PENGU:'PENGUUSDT',FIL:'FILUSDT',ARB:'ARBUSDT',NEAR:'NEARUSDT',ADA:'ADAUSDT',
     AVAX:'AVAXUSDT',HBAR:'HBARUSDT'};
 
-  // ---- состояние в localStorage по telegram user id ----
+  // ---- state in localStorage by telegram user id ----
   function uid(){ return (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? String(tg.initDataUnsafe.user.id) : 'anon'; }
   function key(){ return 'ds_sim_'+uid(); }
   function load(){
@@ -202,7 +206,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   const fmt = n => (n<0?'−':'') + Math.abs(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
   const px = n => Number(n).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:4});
 
-  // ---- котировки: CORS-прокси ----
+  // ---- quotes: CORS proxy ----
   async function getPrice(sym){
     const code = SYMS[sym]; if(!code) return null;
     // 1) собственный прокси с кэшем (основной источник)
@@ -221,7 +225,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     return null;
   }
 
-  // ---- экраны ----
+  // ---- screens ----
   function show(id){
     ['scr-pick','scr-pos','scr-rev'].forEach(x=>$(x).classList.add('hide'));
     $(id).classList.remove('hide');
@@ -231,7 +235,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     $('bal').textContent = Math.round(S.balance).toLocaleString('ru-RU');
     if(S.pos){
       const p=S.pos;
-      $('posTitle').textContent = (p.side==='long'?'ЛОНГ ':'ШОРТ ')+p.sym;
+      $('posTitle').textContent = (p.side==='long'?'LONG ':'SHORT ')+p.sym;
       const v = p.cur!=null ? p.cur : p.entry;
       const pnl = (v-p.entry)*p.size*(p.side==='long'?1:-1);
       const el=$('pnl');
@@ -259,7 +263,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     c.onclick=()=>{ $('margin').value=c.dataset.m; };
   });
 
-  // ---- открытие позиции ----
+  // ---- open position ----
   async function open(side){
     const sym=$('sym').value;
     const margin=Math.max(100, Math.min(10000, Number($('margin').value)||1000));
@@ -273,8 +277,8 @@ select:focus,input:focus{border-color:var(--gold2)}
     if(margin>S.balance){ alert('Not enough points: available '+Math.round(S.balance)); return; }
     const size = margin*lev/entry;
     S.pos = {sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry, opened:Date.now()};
-    // Маржа списывается с баланса при открытии и возвращается при закрытии.
-    // Раньше маржа не списывалась никогда — риск в тренажёре не ограничивался.
+    // Margin is deducted from the balance when opening and returned on close.
+    // Previously the margin was never deducted — the risk in the simulator was not limited.
     S.balance -= margin;
     save(S); render(); show('scr-pos'); startPoll();
   }
@@ -283,7 +287,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   $('bInfo').onclick=()=>$('info').classList.toggle('hide');
   $('bAgain').onclick=()=>{ show('scr-pick'); render(); };
 
-  // ---- опрос цены ----
+  // ---- price polling ----
   function startPoll(){
     if(timer) clearInterval(timer);
     timer=setInterval(async()=>{
@@ -293,7 +297,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     }, 5000);
   }
 
-  // ---- закрытие + разбор ----
+  // ---- close + review ----
   $('bClose').onclick=async()=>{
     const p=S.pos; if(!p) return;
     const cur=await getPrice(p.sym) || p.cur || p.entry;
@@ -319,6 +323,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     $('rList').innerHTML=items.map(t=>'<li>'+t+'</li>').join('');
     $('rNext').innerHTML= nextText(rec);
     show('scr-rev');
+    aiReview(rec);
   }
 
   function review(p){
@@ -333,6 +338,29 @@ select:focus,input:focus{border-color:var(--gold2)}
     return out;
   }
 
+// ---- AI review: the server does the numbers, the model explains ----
+  async function aiReview(rec){
+    const box=$('rAi');
+    if(!box) return;
+    box.innerHTML='<li>AI review is being prepared…</li>';
+    try{
+      const r=await fetch('/api/ai-review',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({uid:uid(),sym:rec.sym,side:rec.side,entry:rec.entry,exit:rec.exit,
+          pnl:rec.pnl,fee:rec.fee,lev:rec.lev,margin:rec.margin})});
+      const d=await r.json();
+      if(d && d.ok && d.text){
+        const nums=(d.numbers||'').split('\n');
+        const items=nums.map(t=>'<li>'+t+'</li>').join('');
+        const text=String(d.text).split(/\n{2,}/).map(p=>'<p>'+p.replace(/\n/g,'<br>')+'</p>').join('');
+        box.innerHTML=items+text;
+      } else {
+        box.innerHTML='<li>'+((d&&d.error)?d.error:'AI review is unavailable.')+' The trade figures above are an exact calculation.</li>';
+      }
+    }catch(e){
+      box.innerHTML='<li>AI review is unavailable: the server connection dropped. The trade figures above are an exact calculation.</li>';
+    }
+  }
+
   function nextText(p){
     if(p.pnl<0) return 'A loss is not a mistake, it is information. The mistake is entering without a plan. Take the same trade with a pre-set stop: the difference shows immediately.';
     return 'The profit is locked. Check whether it would repeat across a series: same entry, same size, same stop. If yes — it is a system; if no — it was luck.';
@@ -341,8 +369,8 @@ select:focus,input:focus{border-color:var(--gold2)}
   // ---- отправка в bot ----
   function toBot(){
     const l=S.last; if(!l) return;
-    const txt='Review тренажёра: '+l.side.toUpperCase()+' '+l.sym+' '+l.entry.toFixed(4)+'→'+l.exit.toFixed(4)+
-              ' результат '+l.pnl.toFixed(2)+' points, плечо '+l.lev+'x';
+    const txt='Simulator review: '+l.side.toUpperCase()+' '+l.sym+' '+l.entry.toFixed(4)+'→'+l.exit.toFixed(4)+
+              ' result '+l.pnl.toFixed(2)+' points, leverage '+l.lev+'x';
     if(tg && tg.sendData){
       try{ tg.sendData(txt); $('bChat').innerHTML='Sent to the bot ✓'; return; }catch(e){}
     }
@@ -352,7 +380,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   }
   $('bChat').onclick=toBot;
 
-  // ---- старт ----
+  // ---- start ----
   render();
   if(S.pos){ render(); show('scr-pos'); startPoll(); }
   if(!tg){ $('srcNote').textContent='opened in browser — Telegram features unavailable'; }
