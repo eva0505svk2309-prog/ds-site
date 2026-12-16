@@ -78,6 +78,214 @@ function serveFile(req, res) {
   });
 }
 
+// ---- ИИ-разбор сделки (Railway Cloud Agent) ----
+// Цифры считает сервер (как в боте), модель объясняет смысл.
+// Ни одна цифра в тексте разбора не приходит от модели.
+const AI_URL = "https://backboard.railway.com/api/v1/agent";
+const MAINT = { "default": 0.012 };
+const AI_MAX_REQ = 20;            // запросов на пользователя в сутки
+const AI_MAX_TOK = 120000;        // токенов на пользователя в сутки
+const AI_QUOTA_PATH = "/data/ai_quota.json";
+
+function aiCfg() {
+  return {
+    token: (process.env.RAILWAY_API_TOKEN || "").trim(),
+    project: (process.env.DSBOT_PROJECT_ID || "").trim(),
+    env: (process.env.DSBOT_ENV_ID || "").trim(),
+    model: (process.env.DSBOT_AI_MODEL || "claude-haiku-5-5").trim(),
+  };
+}
+
+function todayMsk() {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
+}
+
+function readQuota() {
+  try {
+    if (fs.existsSync(AI_QUOTA_PATH)) return JSON.parse(fs.readFileSync(AI_QUOTA_PATH, "utf-8"));
+  } catch (e) {}
+  return {};
+}
+
+function writeQuota(q) {
+  try {
+    fs.mkdirSync(path.dirname(AI_QUOTA_PATH), { recursive: true });
+    fs.writeFileSync(AI_QUOTA_PATH, JSON.stringify(q));
+  } catch (e) {}
+}
+
+function quotaState(uid) {
+  const q = readQuota();
+  const k = todayMsk() + "|" + uid;
+  const rec = q[k] || { requests: 0, tokens: 0 };
+  return { requests: rec.requests, tokens: rec.tokens, maxRequests: AI_MAX_REQ, maxTokens: AI_MAX_TOK, key: k };
+}
+
+function quotaAdd(uid, tokens) {
+  const q = readQuota();
+  const st = quotaState(uid);
+  const rec = q[st.key] || { requests: 0, tokens: 0 };
+  rec.requests += 1;
+  rec.tokens += tokens;
+  q[st.key] = rec;
+  writeQuota(q);
+}
+
+// Ликвидация: 100%/плечо минус поддерживающая маржа.
+function liqPrice(side, entry, lev) {
+  const frac = (1 / lev) - (MAINT["default"] || 0.012);
+  if (frac <= 0) return null;
+  return side === "short" ? entry * (1 + frac) : entry * (1 - frac);
+}
+
+// Цифровая часть разбора — считает сервер, не модель.
+function computeTrade(t) {
+  const entry = Number(t.entry), exit_ = Number(t.exit || t.entry);
+  const lev = Number(t.lev || 1), margin = Number(t.margin || 0);
+  const pnl = Number(t.pnl || 0), fee = Number(t.fee || 0);
+  const side = t.side === "short" ? "short" : "long";
+  const movePct = ((exit_ - entry) / entry) * (side === "long" ? 100 : -100);
+  const liq = liqPrice(side, entry, lev);
+  const liqDist = liq ? ((liq - entry) / entry) * (side === "long" ? 100 : -100) : null;
+  const stopMove = 0.05 / lev;                    // риск-рамка: 5% маржи
+  const stop = side === "short" ? entry * (1 + stopMove) : entry * (1 - stopMove);
+  const take = side === "short" ? entry * (1 - 2 * stopMove) : entry * (1 + 2 * stopMove);
+  const riskMargin = Math.abs(stop - entry) / entry * lev * margin;
+  const roiPct = margin ? (pnl / margin) * 100 : null;
+  return {
+    sym: t.sym || "", side: side, entry: entry, exit: exit_, lev: lev,
+    margin: margin, pnl: pnl, fee: fee, move_pct: movePct,
+    liq: liq, liq_distance_pct: liqDist,
+    recommended_stop: stop, recommended_take: take,
+    risk_budget_pct: 5, risk_margin: riskMargin,
+    stop_beyond_liq: liq ? (side === "short" ? stop > liq : stop < liq) : false,
+    roi_pct: roiPct,
+  };
+}
+
+function numbersText(c) {
+  const L = [];
+  L.push("Цифры сделки");
+  L.push(c.side.toUpperCase() + " " + c.sym + ": вход " + c.entry.toFixed(4) + " → выход " + c.exit.toFixed(4));
+  L.push("Движение: " + (c.move_pct >= 0 ? "+" : "") + c.move_pct.toFixed(2) + "% · плечо " + c.lev.toFixed(0) + "x");
+  if (c.pnl) L.push("Результат: " + (c.pnl >= 0 ? "+" : "") + c.pnl.toFixed(2) + " баллов (комиссия " + c.fee.toFixed(2) + ")");
+  if (c.roi_pct !== null) L.push("В процентах от маржи: " + (c.roi_pct >= 0 ? "+" : "") + c.roi_pct.toFixed(1) + "%");
+  if (c.liq) L.push("Ликвидация при " + c.lev.toFixed(0) + "x: " + c.liq.toFixed(4) + " (" + (c.liq_distance_pct >= 0 ? "+" : "") + c.liq_distance_pct.toFixed(1) + "% от входа)");
+  L.push("Стоп по риск-рамке (5% депозита): " + c.recommended_stop.toFixed(4));
+  L.push("Цель по рамке 2R: " + c.recommended_take.toFixed(4));
+  if (c.risk_margin) L.push("Убыток при таком стопе: " + c.risk_margin.toFixed(2) + " маржи");
+  if (c.stop_beyond_liq) L.push("Внимание: стоп по рамке оказался за ликвидацией — при таком плече уровень риска надо сузить.");
+  return L.join("\n");
+}
+
+const AI_PROMPT = [
+  "Ты — аналитик в проекте «Дом старейшин». Пишешь разбор сделки на русском.",
+  "",
+  "Правила:",
+  "- БЕЗ ХОЛОСТЫХ СЛОВ. Коротко, по делу, как в разборе для новичка.",
+  "- НИ ОДНОЙ ЦИФРЫ ОТ СЕБЯ. Все числа уже посчитаны и приведены ниже — используй только их.",
+  "- Если чисел не хватает для вывода — прямо скажи, чего не хватает.",
+  "- Не хвали и не моральничай. Разбор — инструмент, а не оценка личности.",
+  "- Без обещаний доходности. Без призывов вложить деньги.",
+  "- Не выдумывай новости, которых не было в данных.",
+  "- Структура ответа (3–4 коротких абзаца, можно списком):",
+  "  1) Что произошло по факту: вход, направление, итог.",
+  "  2) Где была ошибка или где всё было правильно — по риск-рамке.",
+  "  3) Какие уровни смотреть в следующий раз (зоны, а не «держись»).",
+  "  4) Что повторяемо, а что было удачей.",
+  "",
+  "Данные сделки:",
+  "{D}",
+].join("\n");
+
+function sseText(raw) {
+  let out = "";
+  const lines = String(raw || "").split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    try {
+      const obj = JSON.parse(payload);
+      const choices = obj.choices || [];
+      for (const ch of choices) {
+        const d = ch.delta || {};
+        if (typeof d.content === "string") out += d.content;
+        else if (typeof ch.text === "string") out += ch.text;
+      }
+      if (!choices.length && typeof obj.content === "string") out += obj.content;
+      if (!choices.length && typeof obj.text === "string") out += obj.text;
+    } catch (e) {}
+  }
+  return out.trim();
+}
+
+function askModel(prompt) {
+  const c = aiCfg();
+  if (!c.token || !c.project || !c.env) return Promise.resolve({ ok: false, error: "ИИ-слой не настроен." });
+  const body = JSON.stringify({
+    projectId: c.project, environmentId: c.env,
+    message: prompt, model: c.model,
+  });
+  return new Promise(function (resolve) {
+    const req = require("https").request(AI_URL, {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + c.token,
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+        "User-Agent": "ds-site/1.0",
+      },
+    }, function (res) {
+      let raw = "";
+      res.on("data", function (d) { raw += d; });
+      res.on("end", function () {
+        const text = sseText(raw);
+        if (!text) return resolve({ ok: false, error: "ИИ вернул пустой ответ (HTTP " + res.statusCode + ")." });
+        resolve({ ok: true, text: text });
+      });
+    });
+    req.on("error", function (e) { resolve({ ok: false, error: "ИИ недоступен: " + String(e).slice(0, 120) }); });
+    req.setTimeout(180000, function () { req.destroy(new Error("timeout")); });
+    req.write(body);
+    req.end();
+  });
+}
+
+function handleAiReview(req, res) {
+  let body = "";
+  req.on("data", function (c) { body += c; if (body.length > 100000) req.destroy(); });
+  req.on("end", function () {
+    let t = {};
+    try { t = JSON.parse(body || "{}"); } catch (e) { t = {}; }
+    const uid = String(t.uid || "anon");
+    const q = quotaState(uid);
+    if (q.requests >= q.maxRequests) {
+      res.writeHead(429, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+      res.end(JSON.stringify({ ok: false, error: "Лимит ИИ-разборов на сегодня исчерпан (" + q.maxRequests + ")." }));
+      return;
+    }
+    const c = computeTrade(t);
+    const numbers = numbersText(c);
+    askModel(AI_PROMPT.replace("{D}", JSON.stringify(c, null, 1))).then(function (r) {
+      if (!r.ok) {
+        res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+        res.end(JSON.stringify({ ok: false, numbers: numbers, error: r.error }));
+        return;
+      }
+      const est = Math.max(1, Math.floor(r.text.length / 4));
+      quotaAdd(uid, est);
+      const st = quotaState(uid);
+      res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({
+        ok: true, numbers: numbers, text: r.text,
+        quota: { requests: st.requests, max_requests: st.maxRequests, tokens: st.tokens, max_tokens: st.maxTokens },
+      }));
+    });
+  });
+}
+
+
 const server = http.createServer(function (req, res) {
   if (req.method === "GET" && req.url.indexOf("/health") === 0) {
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -96,6 +304,7 @@ const server = http.createServer(function (req, res) {
     });
     return;
   }
+  if (req.method === "POST" && req.url.indexOf("/api/ai-review") === 0) { handleAiReview(req, res); return; }
   if (req.method === "POST" && req.url.indexOf("/callback/vk") === 0) {
     let body = "";
     req.on("data", function (c) { body += c; if (body.length > 1000000) req.destroy(); });
