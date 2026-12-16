@@ -144,7 +144,8 @@ function computeTrade(t) {
   const lev = Number(t.lev || 1), margin = Number(t.margin || 0);
   const pnl = Number(t.pnl || 0), fee = Number(t.fee || 0);
   const side = t.side === "short" ? "short" : "long";
-  const movePct = ((exit_ - entry) / entry) * (side === "long" ? 100 : -100);
+  const priceMovePct = ((exit_ - entry) / entry) * 100;
+  const movePct = priceMovePct * (side === "long" ? 1 : -1);
   const liq = liqPrice(side, entry, lev);
   const liqDist = liq ? ((liq - entry) / entry) * (side === "long" ? 100 : -100) : null;
   const stopMove = 0.05 / lev;                    // риск-рамка: 5% маржи
@@ -154,7 +155,7 @@ function computeTrade(t) {
   const roiPct = margin ? (pnl / margin) * 100 : null;
   return {
     sym: t.sym || "", side: side, entry: entry, exit: exit_, lev: lev,
-    margin: margin, pnl: pnl, fee: fee, move_pct: movePct,
+    margin: margin, pnl: pnl, fee: fee, move_pct: movePct, price_move_pct: priceMovePct,
     liq: liq, liq_distance_pct: liqDist,
     recommended_stop: stop, recommended_take: take,
     risk_budget_pct: 5, risk_margin: riskMargin,
@@ -167,7 +168,7 @@ function numbersText(c) {
   const L = [];
   L.push("Цифры сделки");
   L.push(c.side.toUpperCase() + " " + c.sym + ": вход " + c.entry.toFixed(4) + " → выход " + c.exit.toFixed(4));
-  L.push("Движение: " + (c.move_pct >= 0 ? "+" : "") + c.move_pct.toFixed(2) + "% · плечо " + c.lev.toFixed(0) + "x");
+  L.push("Движение цены: " + (c.price_move_pct >= 0 ? "+" : "") + c.price_move_pct.toFixed(2) + "% · по позиции: " + (c.move_pct >= 0 ? "+" : "") + c.move_pct.toFixed(2) + "% · плечо " + c.lev.toFixed(0) + "x");
   if (c.pnl) L.push("Результат: " + (c.pnl >= 0 ? "+" : "") + c.pnl.toFixed(2) + " баллов (комиссия " + c.fee.toFixed(2) + ")");
   if (c.roi_pct !== null) L.push("В процентах от маржи: " + (c.roi_pct >= 0 ? "+" : "") + c.roi_pct.toFixed(1) + "%");
   if (c.liq) L.push("Ликвидация при " + c.lev.toFixed(0) + "x: " + c.liq.toFixed(4) + " (" + (c.liq_distance_pct >= 0 ? "+" : "") + c.liq_distance_pct.toFixed(1) + "% от входа)");
@@ -197,6 +198,62 @@ const AI_PROMPT = [
   "Данные сделки:",
   "{D}",
 ].join("\n");
+
+
+// ---- Разбор по правилам: сервер пишет текст сам, модель только дописывает ----
+function ruleReview(c) {
+  const L = [];
+  const dir = c.side === "short" ? "шорт" : "лонг";
+  const win = c.move_pct >= 0;
+
+  L.push("1) Что произошло. " + dir.toUpperCase() + " " + (c.sym || "") + ": вошли по " +
+    c.entry.toFixed(4) + ", закрылись по " + c.exit.toFixed(4) + ". Цена прошла " +
+    (c.price_move_pct >= 0 ? "+" : "") + c.price_move_pct.toFixed(2) + "%, по позиции это " +
+    (win ? "плюс" : "минус") + " " + Math.abs(c.move_pct).toFixed(2) + "%. Итог по сделке: " +
+    (c.pnl >= 0 ? "+" : "") + c.pnl.toFixed(2) + " баллов" +
+    (c.roi_pct !== null ? ", это " + (c.roi_pct >= 0 ? "+" : "") + c.roi_pct.toFixed(1) + "% от маржи." : "."));
+
+  if (c.lev > 3) {
+    L.push("2) Где была ошибка. Плечо " + c.lev.toFixed(0) + "x — выше рабочего диапазона до 3x. " +
+      "При таком плече цена должна уйти на " + (100 / c.lev).toFixed(1) + "%, чтобы забрать всю маржу, " +
+      "и обычная волатильность съедает залог быстрее, чем вы успеваете принять решение.");
+  } else if (!win) {
+    L.push("2) Где была ошибка. Минус при умеренном плече — это не ошибка исполнения, а цена входа: " +
+      "уровень не держал. По риск-рамке на следующий раз уровень входа стоит выбирать заранее, до сделки.");
+  } else {
+    L.push("2) Где всё было правильно. Плечо " + c.lev.toFixed(0) + "x в рабочем диапазоне, " +
+      "маржа " + c.margin.toFixed(0) + " баллов, движение в пределах обычного. Решение по риску было принято до входа.");
+  }
+
+  const stopGap = Math.abs(c.recommended_stop - c.entry) / c.entry * 100;
+  const takeGap = Math.abs(c.recommended_take - c.entry) / c.entry * 100;
+  L.push("3) Уровни на следующий раз. По риск-рамке 5% депозита защитный уровень стоит на " +
+    c.recommended_stop.toFixed(4) + " (это " + stopGap.toFixed(2) + "% от входа, риск " +
+    (c.risk_margin ? c.risk_margin.toFixed(2) : "—") + " баллов маржи), рабочая цель — " +
+    c.recommended_take.toFixed(4) + " (" + takeGap.toFixed(2) + "% от входа).");
+  if (c.liq) {
+    L.push("Ликвидация при " + c.lev.toFixed(0) + "x — " + c.liq.toFixed(4) + ", это " +
+      (c.liq_distance_pct >= 0 ? "+" : "") + c.liq_distance_pct.toFixed(1) + "% от входа. " +
+      (c.stop_beyond_liq
+        ? "Защитный уровень по рамке оказался за ликвидацией — при таком плече рамку надо сузить."
+        : "Защитный уровень стоит до ликвидации, то есть срабатывает первым."));
+  }
+
+  L.push("4) Что повторяемо. " + (win
+    ? "Плюс получен на рамке, которую можно повторить: те же плечо, размер и уровни. Но один удачный вход — это ещё не система: повторяемость показывает серия, а не одна сделка."
+    : "Минус — это не ошибка, а информация: без заранее записанного уровня выхода результат определяет рынок, а не ваше решение. Следующий вход сделайте с тем же размером и заранее записанным уровнем — разница видна сразу."));
+  return L.join("\n\n");
+}
+
+// Модель может ответить отказом или пустотой — такой текст не берём.
+function aiUsable(text) {
+  if (!text) return false;
+  const t = String(text).toLowerCase();
+  const bad = ["railway agent", "вне моей области", "не буду", "не могу написать",
+               "деплой", "сервис", "логи", "метрик", "конфигурац"];
+  for (const b of bad) if (t.indexOf(b) >= 0) return false;
+  return text.trim().length > 60;
+}
 
 function sseText(raw) {
   let out = "";
@@ -267,18 +324,19 @@ function handleAiReview(req, res) {
     }
     const c = computeTrade(t);
     const numbers = numbersText(c);
+    const base = ruleReview(c);
     askModel(AI_PROMPT.replace("{D}", JSON.stringify(c, null, 1))).then(function (r) {
-      if (!r.ok) {
-        res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
-        res.end(JSON.stringify({ ok: false, numbers: numbers, error: r.error }));
-        return;
+      let text = base;
+      let extra = "";
+      if (r.ok && aiUsable(r.text)) {
+        extra = r.text.trim();
+        quotaAdd(uid, Math.max(1, Math.floor(extra.length / 4)));
       }
-      const est = Math.max(1, Math.floor(r.text.length / 4));
-      quotaAdd(uid, est);
       const st = quotaState(uid);
       res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
       res.end(JSON.stringify({
-        ok: true, numbers: numbers, text: r.text,
+        ok: true, numbers: numbers, text: text, extra: extra,
+        source: extra ? "rules+ai" : "rules",
         quota: { requests: st.requests, max_requests: st.maxRequests, tokens: st.tokens, max_tokens: st.maxTokens },
       }));
     });
