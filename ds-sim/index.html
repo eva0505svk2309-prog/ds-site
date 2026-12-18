@@ -348,10 +348,16 @@ select:focus,input:focus{border-color:var(--gold2)}
     let hi = -Infinity, lo = Infinity;
     cs.forEach(c=>{ hi=Math.max(hi,c[2]); lo=Math.min(lo,c[3]); });
     const lines = [];
-    if(S.pos){ lines.push(S.pos.entry); if(S.pos.liq) lines.push(S.pos.liq); }
-    if(S.pos && S.pos.stop) lines.push(S.pos.stop);
-    if(S.pos && S.pos.take) lines.push(S.pos.take);
-    lines.forEach(v=>{ if(typeof v==='number'&&isFinite(v)){ hi=Math.max(hi,v); lo=Math.min(lo,v); } });
+    const curSym = $('sym').value;
+    // уровни позиции рисуем только по её символу: иначе график другого актива ломает шкалу
+    if(S.pos && S.pos.sym === curSym){
+      lines.push(S.pos.entry);
+      if(S.pos.liq) lines.push(S.pos.liq);
+      if(S.pos.stop) lines.push(S.pos.stop);
+      if(S.pos.take) lines.push(S.pos.take);
+    }
+    lines.forEach(v=>{ if(typeof v==='number'&&isFinite(v)&&v>0){ hi=Math.max(hi,v); lo=Math.min(lo,v); } });
+    if(!(hi>lo)){ hi=hi*1.001||1; lo=lo*0.999||0.5; }
     const pad = (hi-lo)*0.08 || hi*0.01 || 1;
     hi += pad; lo -= pad;
     const top=10, bot=H-18, left=4, right=W-52;
@@ -403,12 +409,11 @@ select:focus,input:focus{border-color:var(--gold2)}
       ctx.fillStyle=color; ctx.font='9px -apple-system,sans-serif'; ctx.textAlign='right';
       ctx.fillText(label, right-2, y-3);
     }
-    if(S.pos){
+    if(S.pos && S.pos.sym === ($('sym').value)){
       if(S.pos.liq) levelLine(S.pos.liq, '#8b93a7', 'ликв. '+px(S.pos.liq));
       if(S.pos.stop) levelLine(S.pos.stop, '#ff4d5e', 'стоп '+px(S.pos.stop));
       if(S.pos.take) levelLine(S.pos.take, '#00d17e', 'цель '+px(S.pos.take));
-      levelLine(S.pos.entry, S.pos.side==='long'?'#00d17e':'#ff4d5e',
-                (S.pos.side==='long'?'вход ':'вход ')+px(S.pos.entry));
+      levelLine(S.pos.entry, S.pos.side==='long'?'#00d17e':'#ff4d5e', 'вход '+px(S.pos.entry));
     }
 
     // шапка: тикер и изменение
@@ -730,17 +735,19 @@ select:focus,input:focus{border-color:var(--gold2)}
       if(p!=null){
         const el=box.querySelector('i[data-p="'+code+'"]');
         if(el){
-          el.textContent=px(p);
           const prev=CH.tilePrev && CH.tilePrev[code];
-          if(prev!=null){ const ch=(p-prev)/prev*100; el.className=ch>=0?'up':'down'; el.textContent=px(p)+' ('+(ch>=0?'+':'')+ch.toFixed(1)+'%)'; }
+          if(prev!=null && prev>0){
+            const ch=(p-prev)/prev*100;
+            el.className=ch>=0?'up':'down';
+            el.textContent=px(p)+' ('+(ch>=0?'+':'')+ch.toFixed(1)+'%)';
+          } else {
+            el.className=''; el.textContent=px(p);
+          }
+          CH.tilePrev[code]=p;
         }
       }
     }
     CH.tilePrev = CH.tilePrev||{};
-    for(const code of codes){
-      const el=box.querySelector('i[data-p="'+code+'"]');
-      if(el){ const m=el.textContent.match(/[\d.,]+/); if(m) CH.tilePrev[code]=parseFloat(m[0].replace(/\s/g,'').replace(',','.')); }
-    }
   }
 
   // ---- старт ----
