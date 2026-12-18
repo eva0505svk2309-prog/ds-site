@@ -68,6 +68,37 @@ async function getPrice(sym) {
 const chartCache = {};
 const CHART_TTL = 2000;
 
+
+// ---- Плитки: цена + изменение за 24 часа для набора инструментов ----
+async function getTicker24(code) {
+  try {
+    const d = await fetchJson("https://data-api.binance.vision/api/v3/ticker/24hr?symbol=" + code);
+    const p = parseFloat(d.lastPrice);
+    const ch = parseFloat(d.priceChangePercent);
+    if (p > 0 && isFinite(ch)) return { price: p, chg: ch };
+  } catch (e) {}
+  return null;
+}
+
+async function getTiles(list) {
+  const out = {};
+  await Promise.all(list.map(async function (sym) {
+    let code = String(sym || "").toUpperCase();
+    if (code === "FX") code = "EURUSD";
+    if (code === "EURUSD") {
+      try {
+        const d = await fetchJson("https://api.coinbase.com/v2/exchange-rates?currency=EUR");
+        const r = parseFloat(d.data.rates.USD);
+        if (r > 0) out[sym] = { price: 1 / r, chg: null };
+      } catch (e) {}
+      return;
+    }
+    const t = await getTicker24(code);
+    if (t) out[sym] = t;
+  }));
+  return out;
+}
+
 async function getCandles(sym, limit, interval) {
   let code = String(sym || "").toUpperCase();
   if (!code) return [];
@@ -394,6 +425,17 @@ const server = http.createServer(function (req, res) {
       if (!v) { res.writeHead(404, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: false })); return; }
       res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ ok: true, sym: String(sym).toUpperCase(), price: v, ts: Date.now() }));
+    }).catch(function () {
+      res.writeHead(500, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: false }));
+    });
+    return;
+  }
+  if (req.method === "GET" && req.url.indexOf("/api/tiles") === 0) {
+    const u = new URL(req.url, "http://x");
+    const syms = String(u.searchParams.get("syms") || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    getTiles(syms.slice(0, 30)).then(function (data) {
+      res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ ok: true, tiles: data, ts: Date.now() }));
     }).catch(function () {
       res.writeHead(500, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: false }));
     });

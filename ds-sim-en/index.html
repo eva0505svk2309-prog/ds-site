@@ -37,6 +37,7 @@ select:focus,input:focus{border-color:var(--gold2)}
 .chip{background:var(--chip);border:1px solid var(--line);color:var(--tx);
   padding:7px 13px;border-radius:999px;font-size:13px;cursor:pointer}
 .chip.on{background:var(--gold);color:#12183a;font-weight:700}
+.btn2{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--text);margin-top:10px}
 .btn{width:100%;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:700;
   cursor:pointer;font-family:inherit;margin-top:10px}
 .buy{background:var(--ok);color:#06231a}
@@ -113,7 +114,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     <div class="legend">
       <span><i style="background:var(--ok)"></i>up</span>
       <span><i style="background:var(--bad)"></i>down</span>
-      <span id="cLegend">Quotes update in real time</span>
+      <span id="cLegend">Change over the selected interval · live quotes</span>
     </div>
   </div>
 
@@ -126,7 +127,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   <!-- SCREEN 1: PICK -->
   <div id="scr-pick">
     <div class="card">
-      <div class="bal"><span>Virtual balance</span><b id="bal">100 000</b></div>
+      <div class="bal"><span>Virtual balance</span><b id="bal">1 000</b></div>
     </div>
 
     <div class="card">
@@ -160,12 +161,12 @@ select:focus,input:focus{border-color:var(--gold2)}
       <div class="chips" id="levs"></div>
 
       <div class="lbl" style="margin-top:14px">Margin</div>
-      <input id="margin" type="number" value="1000" min="100" step="100">
+      <input id="margin" type="number" value="100" min="10" step="10">
       <div class="chips">
+        <div class="chip" data-m="50">50</div>
+        <div class="chip" data-m="100">100</div>
+        <div class="chip" data-m="250">250</div>
         <div class="chip" data-m="500">500</div>
-        <div class="chip" data-m="1000">1 000</div>
-        <div class="chip" data-m="5000">5 000</div>
-        <div class="chip" data-m="10000">10 000</div>
       </div>
 
       <div class="lbl" style="margin-top:14px">Stop-loss (price)</div>
@@ -266,7 +267,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   if (tg) { try { tg.ready(); tg.expand(); } catch(e){} }
 
-  const START_BAL = 100000, MAXLEV = 5, FEE = 0.0008;   // 0,08% от размера позиции — как в Walt
+  const START_BAL = 1000, MAXLEV = 5, FEE = 0.0008;   // 0,08% от размера позиции — как в Walt
   const SYMS = {BTC:'BTCUSDT',ETH:'ETHUSDT',SOL:'SOLUSDT',XAU:'PAXGUSDT',BNB:'BNBUSDT',
     XRP:'XRPUSDT',DOGE:'DOGEUSDT',TON:'TONUSDT',EURUSD:'FX',
     ZEC:'ZECUSDT',TRUMP:'TRUMPUSDT',WLD:'WLDUSDT',LINK:'LINKUSDT',SUI:'SUIUSDT',
@@ -275,7 +276,7 @@ select:focus,input:focus{border-color:var(--gold2)}
 
   // ---- состояние в localStorage по telegram user id ----
   function uid(){ return (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? String(tg.initDataUnsafe.user.id) : 'anon'; }
-  function key(){ return 'ds_sim_'+uid(); }
+  function key(){ return 'ds_sim_v2_'+uid(); }
   function load(){
     try{ const s=JSON.parse(localStorage.getItem(key())||'null'); if(s) return s; }catch(e){}
     return {balance:START_BAL, pos:null, history:[], uid:uid()};
@@ -521,7 +522,7 @@ select:focus,input:focus{border-color:var(--gold2)}
 
   async function dealPreview(){
     const sym=$('sym').value;
-    const margin=Math.max(100, Math.min(10000, Number($('margin').value)||1000));
+    const margin=Math.max(10, Math.min(S.balance, Number($('margin').value)||100));
     const price = CH.live || (await getPrice(sym));
     const card=$('dealCard'); if(!card||!price) return;
     const size = margin*lev/price;
@@ -542,7 +543,7 @@ select:focus,input:focus{border-color:var(--gold2)}
 
   async function open(side){
     const sym=$('sym').value;
-    const margin=Math.max(100, Math.min(10000, Number($('margin').value)||1000));
+    const margin=Math.max(10, Math.min(S.balance, Number($('margin').value)||100));
     $('bLong').disabled=$('bShort').disabled=true;
     $('bLong').innerHTML='<span class="spin"></span>'; $('bShort').innerHTML='<span class="spin"></span>';
     const entry=await getPrice(sym);
@@ -729,30 +730,24 @@ select:focus,input:focus{border-color:var(--gold2)}
   async function tickTiles(){
     const box=$('tiles'); if(!box) return;
     const codes = TILES.map(x=>x[0]);
-    for(const code of codes){
-      const code2 = SYMS[code];
-      if(!code2) continue;
-      let p=null;
-      try{
-        const r=await fetch('/api/price?sym='+encodeURIComponent(code2));
-        if(r.ok){ const d=await r.json(); if(d&&d.ok) p=Number(d.price); }
-      }catch(e){}
-      if(p!=null){
-        const el=box.querySelector('i[data-p="'+code+'"]');
-        if(el){
-          const prev=CH.tilePrev && CH.tilePrev[code];
-          if(prev!=null && prev>0){
-            const ch=(p-prev)/prev*100;
-            el.className=ch>=0?'up':'down';
-            el.textContent=px(p)+' ('+(ch>=0?'+':'')+ch.toFixed(1)+'%)';
-          } else {
-            el.className=''; el.textContent=px(p);
-          }
-          CH.tilePrev[code]=p;
-        }
+    let data=null;
+    try{
+      const r=await fetch('/api/tiles?syms='+encodeURIComponent(codes.join(',')));
+      if(r.ok){ const d=await r.json(); if(d&&d.ok&&d.tiles) data=d.tiles; }
+    }catch(e){}
+    if(!data) return;
+    codes.forEach(function(code){
+      const t=data[code]; if(!t) return;
+      const el=box.querySelector('i[data-p="'+code+'"]');
+      if(!el) return;
+      const ch=t.chg;
+      if(ch!=null && isFinite(ch)){
+        el.className = ch>=0 ? 'up' : 'down';
+        el.textContent = px(t.price)+' ('+(ch>=0?'+':'')+ch.toFixed(1)+'%)';
+      } else {
+        el.className=''; el.textContent=px(t.price);
       }
-    }
-    CH.tilePrev = CH.tilePrev||{};
+    });
   }
 
   // ---- start ----
@@ -766,6 +761,6 @@ select:focus,input:focus{border-color:var(--gold2)}
 })();
 
 </script>
-<div class="card"><b>Trade in Walt with the AI assistant</b><div class="note">Connect the assistant: Walt main screen → "Connect AI agent" → pick Mira. Partner link: the organiser may earn a referral reward — this does not affect the content and is not a recommendation.</div><a class="btn" href="https://t.me/walt/start?startapp=ref-3-4DXjUxfDxm4">Open Walt</a></div>
+<div class="card"><b>Trade in Walt with the AI assistant</b><div class="note">Connect the assistant: Walt main screen → "Connect AI agent" → pick Mira. Partner link: the organiser may earn a referral reward — this does not affect the content and is not a recommendation.</div><a class="btn" href="https://t.me/walt/start?startapp=ref-3-4DXjUxfDxm4">Open Walt</a><a class="btn btn2" href="https://t.me/mira">Ask Mira</a><div class="note" style="margin-top:10px">Mira is the AI assistant of the "House of Elders" project: trade reviews, risk framework, signals for your positions. Reviews in the simulator follow the project's rules.</div></div>
 </body>
 </html>
