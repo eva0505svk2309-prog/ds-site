@@ -221,6 +221,10 @@ function computeTrade(t) {
   const take = side === "short" ? entry * (1 - 2 * stopMove) : entry * (1 + 2 * stopMove);
   const riskMargin = Math.abs(stop - entry) / entry * lev * margin;
   const roiPct = margin ? (pnl / margin) * 100 : null;
+  const stopPct = t.stopPct != null && isFinite(Number(t.stopPct)) ? Number(t.stopPct) : null;
+  const takePct = t.takePct != null && isFinite(Number(t.takePct)) ? Number(t.takePct) : null;
+  const userStop = stopPct != null ? (side === "short" ? entry * (1 + stopPct / 100) : entry * (1 - stopPct / 100)) : null;
+  const userTake = takePct != null ? (side === "short" ? entry * (1 - takePct / 100) : entry * (1 + takePct / 100)) : null;
   return {
     sym: t.sym || "", side: side, entry: entry, exit: exit_, lev: lev,
     margin: margin, pnl: pnl, fee: fee, move_pct: movePct, price_move_pct: priceMovePct,
@@ -229,6 +233,8 @@ function computeTrade(t) {
     risk_budget_pct: 5, risk_margin: riskMargin,
     stop_beyond_liq: liq ? (side === "short" ? stop > liq : stop < liq) : false,
     roi_pct: roiPct,
+    stop_pct: stopPct, take_pct: takePct, user_stop: userStop, user_take: userTake,
+    reason: t.reason || "",
   };
 }
 
@@ -243,6 +249,9 @@ function numbersText(c) {
   L.push("Стоп по риск-рамке (5% депозита): " + c.recommended_stop.toFixed(4));
   L.push("Цель по рамке 2R: " + c.recommended_take.toFixed(4));
   if (c.risk_margin) L.push("Убыток при таком стопе: " + c.risk_margin.toFixed(2) + " маржи");
+  if (c.stop_pct != null) L.push("Стоп участника: -" + c.stop_pct.toFixed(2) + "% (" + c.user_stop.toFixed(4) + ")");
+  if (c.take_pct != null) L.push("Цель участника: +" + c.take_pct.toFixed(2) + "% (" + c.user_take.toFixed(4) + ")");
+  if (c.reason) L.push("Причина закрытия: " + c.reason);
   if (c.stop_beyond_liq) L.push("Внимание: стоп по рамке оказался за ликвидацией — при таком плече уровень риска надо сузить.");
   return L.join("\n");
 }
@@ -299,6 +308,15 @@ function ruleReview(c) {
     c.recommended_stop.toFixed(4) + " (это " + stopGap.toFixed(2) + "% от входа, риск " +
     (c.risk_margin ? c.risk_margin.toFixed(2) : "—") + " баллов маржи), рабочая цель — " +
     c.recommended_take.toFixed(4) + " (" + takeGap.toFixed(2) + "% от входа).");
+  if (c.stop_pct != null) {
+    const userRisk = Math.abs(c.user_stop - c.entry) / c.entry * c.lev * c.margin;
+    L.push("Ваш стоп -" + c.stop_pct.toFixed(2) + "% (" + c.user_stop.toFixed(4) + ") — это риск " +
+      userRisk.toFixed(2) + " баллов маржи, " + (userRisk <= c.risk_margin * 1.0001 ? "в пределах рамки 5%." : "выше рамки 5%."));
+  }
+  if (c.take_pct != null) {
+    const rr = c.stop_pct ? (c.take_pct / c.stop_pct).toFixed(2) : "—";
+    L.push("Ваша цель +" + c.take_pct.toFixed(2) + "% (" + c.user_take.toFixed(4) + "), соотношение цель/стоп = " + rr + "R.");
+  }
   if (c.liq) {
     L.push("Ликвидация при " + c.lev.toFixed(0) + "x — " + c.liq.toFixed(4) + ", это " +
       Math.abs(c.liq_distance_pct).toFixed(1) + "% от входа " + (c.side === "short" ? "вверх" : "вниз") + ". " +

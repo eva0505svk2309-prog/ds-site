@@ -548,7 +548,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       const risk = Math.abs(stop-price)*size;
       $('dRisk').textContent = '-'+stopPct+'% · цена '+px(stop)+' · риск '+Math.round(risk)+' баллов';
     } else $('dRisk').textContent='стоп не задан';
-    $('dFee').textContent = px(size*FEE*2)+' баллов';
+    $('dFee').textContent = px(size*price*FEE*2)+' баллов';
   }
 
   async function open(side){
@@ -570,8 +570,8 @@ select:focus,input:focus{border-color:var(--gold2)}
 
     S.pos = {sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry,
              opened:Date.now(), stop:stop, take:take, stopPct:stopPct, takePct:takePct, liq:liqPrice(side, entry, lev)};
-    // Маржа списывается с баланса при открытии и возвращается при закрытии.
-    S.balance -= margin;
+    // Маржа и комиссия за вход списываются с баланса сразу, как в Walt.
+    S.balance -= margin + size*entry*FEE;
     save(S); render(); show('scr-pos'); startPoll(); drawChart();
   }
   $('bLong').onclick=()=>open('long');
@@ -604,10 +604,11 @@ select:focus,input:focus{border-color:var(--gold2)}
     const p=S.pos; if(!p) return;
     const cur = price || (await getPrice(p.sym)) || p.cur || p.entry;
     const pnl=(cur-p.entry)*p.size*(p.side==='long'?1:-1);
-    const fee=p.size*FEE;                       // 0,08% от размера позиции — как в Walt
+    const fee=p.size*cur*FEE;                  // комиссия за выход: 0,08% от номинала (size × цена)
     S.balance += p.margin + pnl - fee;
+    const feeIn = p.size*p.entry*FEE;
     const rec={sym:p.sym,side:p.side,entry:p.entry,exit:cur,pnl:Math.round(pnl*100)/100,
-               fee:Math.round(fee*100)/100,lev:p.lev,margin:p.margin,
+               fee:Math.round(fee*100)/100, feeTotal:Math.round((fee+feeIn)*100)/100, lev:p.lev,margin:p.margin,
                stop:p.stop||null, take:p.take||null, stopPct:p.stopPct||null, takePct:p.takePct||null, liq:p.liq||null,
                reason: reason || 'закрыл вручную', closed:new Date().toISOString()};
     S.history.push(rec);
@@ -623,7 +624,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     el.textContent=(rec.pnl>=0?'+':'−')+Math.abs(rec.pnl).toLocaleString('ru-RU',{maximumFractionDigits:2})+' баллов';
     el.className='pnl '+(rec.pnl>=0?'up':'down');
     $('rMove').textContent=px(rec.entry)+' → '+px(rec.exit)+' ('+(rec.reason||'')+')';
-    $('rFee').textContent=px(rec.fee)+' баллов';
+    $('rFee').textContent=px(rec.feeTotal!=null?rec.feeTotal:rec.fee)+' баллов (вход + выход)';
     $('rBal').textContent=Math.round(S.balance).toLocaleString('ru-RU')+' баллов';
     const items=review(rec);
     $('rList').innerHTML=items.map(t=>'<li>'+t+'</li>').join('');
@@ -654,7 +655,8 @@ select:focus,input:focus{border-color:var(--gold2)}
     try{
       const r=await fetch('/api/ai-review',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({uid:uid(),sym:rec.sym,side:rec.side,entry:rec.entry,exit:rec.exit,
-          pnl:rec.pnl,fee:rec.fee,lev:rec.lev,margin:rec.margin})});
+          pnl:rec.pnl,fee:rec.feeTotal,feeExit:rec.fee,lev:rec.lev,margin:rec.margin,
+          stopPct:rec.stopPct||null,takePct:rec.takePct||null,reason:rec.reason})});
       const d=await r.json();
       if(d && d.ok && d.text){
         const nums=(d.numbers||'').split('\n');
