@@ -266,6 +266,7 @@ const AI_PROMPT = [
   "- Не хвали и не моральничай. Разбор — инструмент, а не оценка личности.",
   "- Без обещаний доходности. Без призывов вложить деньги.",
   "- Не выдумывай новости, которых не было в данных.",
+  "- Не вызывай инструменты и не анализируй окружение: нужен только текст разбора сделки.",
   "- Структура ответа (3–4 коротких абзаца, можно списком):",
   "  1) Что произошло по факту: вход, направление, итог.",
   "  2) Где была ошибка или где всё было правильно — по риск-рамке.",
@@ -343,6 +344,7 @@ function aiUsable(text) {
 
 function sseText(raw) {
   let out = "";
+  let finalText = "";
   const lines = String(raw || "").split(/\r?\n/);
   for (const line of lines) {
     if (!line.startsWith("data:")) continue;
@@ -350,6 +352,11 @@ function sseText(raw) {
     if (!payload || payload === "[DONE]") continue;
     try {
       const obj = JSON.parse(payload);
+      // формат Railway Cloud Agent: chunk.text / completed.result.text
+      if (obj.type === "chunk" && typeof obj.text === "string") out += obj.text;
+      if (obj.type === "completed" && obj.result && typeof obj.result.text === "string") finalText = obj.result.text;
+      if (obj.type === "step_finish" && obj.step && typeof obj.step.text === "string" && obj.step.text) finalText = obj.step.text;
+      // классический OpenAI-совместимый формат
       const choices = obj.choices || [];
       for (const ch of choices) {
         const d = ch.delta || {};
@@ -360,7 +367,9 @@ function sseText(raw) {
       if (!choices.length && typeof obj.text === "string") out += obj.text;
     } catch (e) {}
   }
-  return out.trim();
+  out = out.trim();
+  if (finalText.trim()) return finalText.trim();
+  return out;
 }
 
 function askModel(prompt) {
