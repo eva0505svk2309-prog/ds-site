@@ -41,23 +41,42 @@ function fetchJson(url) {
   });
 }
 
-async function getPrice(sym) {
+// ---- Нормализация символа к паре Binance ----
+// Binance отдаёт котировки только по паре USDT: symbol=BTC -> 400 Invalid symbol.
+// Приводим тикер к виду BTCUSDT и маппим псевдонимы на реальные пары.
+const SYMBOL_MAP = {
+  "XAU": "PAXGUSDT",   // золото -> PAXG (tokenized gold)
+  "TON": "TONUSDT",
+  "GRAM": "TONUSDT",   // в Walt TON называется GRAM
+  "EURUSD": "EURUSDT",
+  "EUR": "EURUSDT"
+};
+const FX_PAIRS = ["EURUSD", "EURUSDT", "EUR"];
+
+function binSymbol(sym) {
   let code = String(sym || "").toUpperCase();
-  if (!code) return null;
+  if (!code) return "";
   if (code === "FX") code = "EURUSD";
+  if (SYMBOL_MAP[code]) return SYMBOL_MAP[code];
+  if (/(USDT|USDC|BUSD|BTC|ETH|BNB)$/.test(code)) return code;
+  return code + "USDT";
+}
+
+function isFx(code) {
+  return FX_PAIRS.indexOf(String(code || "").toUpperCase()) >= 0;
+}
+
+async function getPrice(sym) {
+  const raw = String(sym || "").toUpperCase();
+  if (!raw) return null;
+  const code = binSymbol(raw);
   const now = Date.now();
   if (priceCache[code] && now - priceCache[code].t < PRICE_TTL) return priceCache[code].v;
   let v = null;
   try {
-    if (code === "EURUSD") {
-      const d = await fetchJson("https://api.coinbase.com/v2/exchange-rates?currency=EUR");
-      const r = parseFloat(d.data.rates.USD);
-      if (r > 0) v = 1 / r;
-    } else {
-      const d = await fetchJson("https://data-api.binance.vision/api/v3/ticker/price?symbol=" + code);
-      const p = parseFloat(d.price);
-      if (p > 0) v = p;
-    }
+    const d = await fetchJson("https://data-api.binance.vision/api/v3/ticker/price?symbol=" + code);
+    const p = parseFloat(d.price);
+    if (p > 0) v = p;
   } catch (e) { v = null; }
   if (v) priceCache[code] = { t: now, v: v };
   return v;
@@ -70,7 +89,8 @@ const CHART_TTL = 2000;
 
 
 // ---- Плитки: цена + изменение за 24 часа для набора инструментов ----
-async function getTicker24(code) {
+async function getTicker24(sym) {
+  const code = binSymbol(sym);
   try {
     const d = await fetchJson("https://data-api.binance.vision/api/v3/ticker/24hr?symbol=" + code);
     const p = parseFloat(d.lastPrice);
@@ -83,48 +103,27 @@ async function getTicker24(code) {
 async function getTiles(list) {
   const out = {};
   await Promise.all(list.map(async function (sym) {
-    let code = String(sym || "").toUpperCase();
-    if (code === "FX") code = "EURUSD";
-    if (code === "EURUSD") {
-      try {
-        const d = await fetchJson("https://api.coinbase.com/v2/exchange-rates?currency=EUR");
-        const r = parseFloat(d.data.rates.USD);
-        if (r > 0) out[sym] = { price: 1 / r, chg: null };
-      } catch (e) {}
-      return;
-    }
-    const t = await getTicker24(code);
+    const t = await getTicker24(sym);
     if (t) out[sym] = t;
   }));
   return out;
 }
 
 async function getCandles(sym, limit, interval) {
-  let code = String(sym || "").toUpperCase();
+  const code = binSymbol(sym);
   if (!code) return [];
-  if (code === "FX") code = "EURUSD";
   const key = code + "|" + interval + "|" + limit;
   const now = Date.now();
   if (chartCache[key] && now - chartCache[key].t < CHART_TTL) return chartCache[key].v;
   let out = [];
   try {
-    if (code === "EURUSD") {
-      // Coinbase: часовые свечи через биржевые данные недоступны — берём текущую цену как единственную точку
-      const d = await fetchJson("https://api.coinbase.com/v2/exchange-rates?currency=EUR");
-      const r = parseFloat(d.data.rates.USD);
-      if (r > 0) {
-        const p = 1 / r, t = Math.floor(now / 1000);
-        out = [[t - 3600, p, p, p, p], [t, p, p, p, p]];
-      }
-    } else {
-      const url = "https://data-api.binance.vision/api/v3/klines?symbol=" + code +
-        "&interval=" + interval + "&limit=" + limit;
-      const d = await fetchJson(url);
-      if (Array.isArray(d)) {
-        out = d.map(function (k) {
-          return [Math.floor(k[0] / 1000), parseFloat(k[1]), parseFloat(k[2]), parseFloat(k[3]), parseFloat(k[4])];
-        });
-      }
+    const url = "https://data-api.binance.vision/api/v3/klines?symbol=" + code +
+      "&interval=" + interval + "&limit=" + limit;
+    const d = await fetchJson(url);
+    if (Array.isArray(d)) {
+      out = d.map(function (k) {
+        return [Math.floor(k[0] / 1000), parseFloat(k[1]), parseFloat(k[2]), parseFloat(k[3]), parseFloat(k[4])];
+      });
     }
   } catch (e) { out = []; }
   if (out.length) chartCache[key] = { t: now, v: out };
