@@ -58,7 +58,7 @@ function binSymbol(sym) {
   if (!code) return "";
   if (code === "FX") code = "EURUSD";
   if (SYMBOL_MAP[code]) return SYMBOL_MAP[code];
-  if (/(USDT|USDC|BUSD|BTC|ETH|BNB)$/.test(code)) return code;
+  if (/(USDT|USDC|BUSD)$/.test(code)) return code;
   return code + "USDT";
 }
 
