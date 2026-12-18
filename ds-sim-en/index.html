@@ -169,10 +169,10 @@ select:focus,input:focus{border-color:var(--gold2)}
         <div class="chip" data-m="500">500</div>
       </div>
 
-      <div class="lbl" style="margin-top:14px">Stop-loss (price)</div>
-      <input id="stopIn" type="number" step="any" placeholder="not set">
-      <div class="lbl" style="margin-top:10px">Take-profit (price)</div>
-      <input id="takeIn" type="number" step="any" placeholder="not set">
+      <div class="lbl" style="margin-top:14px">Stop-loss (% from entry)</div>
+      <input id="stopIn" type="number" step="0.1" min="0" placeholder="e.g. 2">
+      <div class="lbl" style="margin-top:10px">Take-profit (% from entry)</div>
+      <input id="takeIn" type="number" step="0.1" min="0" placeholder="e.g. 3">
       <div id="levWarn" class="warn hide" style="margin-top:12px"></div>
 
       <div class="card hide" id="dealCard" style="margin:14px 0 0;background:var(--bg2)">
@@ -197,11 +197,11 @@ select:focus,input:focus{border-color:var(--gold2)}
 
     <div class="card hide" id="info">
       <div class="lbl">How the result is calculated</div>
-      <div class="kv"><span>Starting balance</span><b>100 000 points</b></div>
+      <div class="kv"><span>Starting balance</span><b>1,000 points</b></div>
       <div class="kv"><span>Max leverage</span><b>5x</b></div>
       <div class="kv"><span>Fee</span><b>0.08% of position size</b></div>
       <div class="kv"><span>Liquidation</span><b>entry × (1 ∓ (1/leverage − 1.2%))</b></div>
-      <div class="kv"><span>Stop and target</span><b>you set them before entry</b></div>
+      <div class="kv"><span>Stop and target</span><b>set in % from the entry price</b></div>
       <p class="rev" style="margin-top:10px">Margin does not reduce the balance right away: it fixes the position size. On close, the fee is deducted and the result is added to the balance.</p>
       <div class="warn" style="margin-top:10px">The simulator is not connected to real money and is not investment advice. Quotes update with a delay.</div>
     </div>
@@ -328,6 +328,20 @@ select:focus,input:focus{border-color:var(--gold2)}
       }catch(e){}
     }
     return [];
+  }
+
+  // Уровни задаются в процентах от цены входа и пересчитываются в цену.
+  function stopPrice(side, entry, pct){
+    if(pct==null || !isFinite(pct) || pct<=0) return null;
+    return side==='long' ? entry*(1-pct/100) : entry*(1+pct/100);
+  }
+  function takePrice(side, entry, pct){
+    if(pct==null || !isFinite(pct) || pct<=0) return null;
+    return side==='long' ? entry*(1+pct/100) : entry*(1-pct/100);
+  }
+  function pctVal(id){
+    const v = Number($(id).value);
+    return (isFinite(v) && v>0) ? v : null;
   }
 
   function liqPrice(side, entry, lev){
@@ -486,8 +500,8 @@ select:focus,input:focus{border-color:var(--gold2)}
       $('pM').textContent    = p.margin.toLocaleString('ru-RU')+' / '+p.lev+'x';
       if(p.liq) $('pLiq').textContent = px(p.liq)+' ('+(((p.liq-p.entry)/p.entry)*100).toFixed(1)+'%)';
       else $('pLiq').textContent='—';
-      $('pStop').textContent = p.stop? px(p.stop) : 'not set';
-      $('pTake').textContent = p.take? px(p.take) : 'not set';
+      $('pStop').textContent = p.stop? ('-'+(p.stopPct!=null?p.stopPct:'?')+'% · '+px(p.stop)) : 'not set';
+      $('pTake').textContent = p.take? ('+'+(p.takePct!=null?p.takePct:'?')+'% · '+px(p.take)) : 'not set';
       $('pBal').textContent = Math.round(S.balance).toLocaleString('ru-RU')+' points';
     }
   }
@@ -527,16 +541,17 @@ select:focus,input:focus{border-color:var(--gold2)}
     const card=$('dealCard'); if(!card||!price) return;
     const size = margin*lev/price;
     const liq = liqPrice('long', price, lev);
-    const stopRaw = Number($('stopIn').value);
-    const stop = isFinite(stopRaw)&&stopRaw>0 ? stopRaw : null;
+    const stopPct = pctVal('stopIn');
+    const stop = stopPrice('long', price, stopPct);
+    const takePct = pctVal('takeIn');
+    const take = takePrice('long', price, takePct);
     card.classList.remove('hide');
     $('dSize').textContent = px(size)+' '+(sym==='EURUSD'?'contracts':'units');
     $('dEntry').textContent = px(price);
     $('dLiq').textContent = liq? px(liq)+' ('+(((liq-price)/price)*100).toFixed(1)+'% from entry)' : '—';
     if(stop){
-      const riskPct = Math.abs(stop-price)/price*100;
       const risk = Math.abs(stop-price)*size;
-      $('dRisk').textContent = px(stop)+' · '+riskPct.toFixed(2)+'% of price · '+Math.round(risk)+' points';
+      $('dRisk').textContent = '-'+stopPct+'% · price '+px(stop)+' · risk '+Math.round(risk)+' points';
     } else $('dRisk').textContent='no stop set';
     $('dFee').textContent = px(size*FEE*2)+' points';
   }
@@ -553,21 +568,13 @@ select:focus,input:focus{border-color:var(--gold2)}
     if(S.pos){ alert('Position already open. Close it first.'); return; }
     if(margin>S.balance){ alert('Not enough points: available '+Math.round(S.balance)); return; }
     const size = margin*lev/entry;
-    const stopRaw = Number($('stopIn').value);
-    const takeRaw = Number($('takeIn').value);
-    const stop = isFinite(stopRaw)&&stopRaw>0 ? stopRaw : null;
-    const take = isFinite(takeRaw)&&takeRaw>0 ? takeRaw : null;
-    // стоп должен быть с правильной стороны от входа
-    if(stop){
-      if(side==='long' && stop>=entry){ alert('A long stop must be below the entry price.'); return; }
-      if(side==='short' && stop<=entry){ alert('A short stop must be above the entry price.'); return; }
-    }
-    if(take){
-      if(side==='long' && take<=entry){ alert('A long target must be above the entry price.'); return; }
-      if(side==='short' && take>=entry){ alert('A short target must be below the entry price.'); return; }
-    }
+    const stopPct = pctVal('stopIn');
+    const takePct = pctVal('takeIn');
+    const stop = stopPrice(side, entry, stopPct);
+    const take = takePrice(side, entry, takePct);
+
     S.pos = {sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry,
-             opened:Date.now(), stop:stop, take:take, liq:liqPrice(side, entry, lev)};
+             opened:Date.now(), stop:stop, take:take, stopPct:stopPct, takePct:takePct, liq:liqPrice(side, entry, lev)};
     // Маржа списывается с баланса при открытии и возвращается при закрытии.
     S.balance -= margin;
     save(S); render(); show('scr-pos'); startPoll(); drawChart();
@@ -606,7 +613,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     S.balance += p.margin + pnl - fee;
     const rec={sym:p.sym,side:p.side,entry:p.entry,exit:cur,pnl:Math.round(pnl*100)/100,
                fee:Math.round(fee*100)/100,lev:p.lev,margin:p.margin,
-               stop:p.stop||null, take:p.take||null, liq:p.liq||null,
+               stop:p.stop||null, take:p.take||null, stopPct:p.stopPct||null, takePct:p.takePct||null, liq:p.liq||null,
                reason: reason || 'closed manually', closed:new Date().toISOString()};
     S.history.push(rec);
     S.last=rec; S.pos=null; save(S);
@@ -632,8 +639,8 @@ select:focus,input:focus{border-color:var(--gold2)}
 
   function review(p){
     const out=[]; const move=Math.abs(p.exit-p.entry)/p.entry*100;
-    if(p.stop) out.push('<b>The stop was set in advance: '+px(p.stop)+'.</b> The position closed itself at a pre-set level — that is exactly how Walt works.');
-    if(p.take) out.push('<b>The target was set in advance: '+px(p.take)+'.</b> The exit was written before entry — the result does not depend on your mood at closing time.');
+    if(p.stop) out.push('<b>The stop was set in advance: -'+(p.stopPct!=null?p.stopPct:'?')+'% ('+px(p.stop)+').</b> The position closed itself at a pre-set level — that is exactly how Walt works.');
+    if(p.take) out.push('<b>The target was set in advance: +'+(p.takePct!=null?p.takePct:'?')+'% ('+px(p.take)+').</b> The exit was written before entry — the result does not depend on your mood at closing time.');
     if(p.lev>3) out.push('<b>Leverage '+p.lev+'x is above the working range (up to 3x).</b> At this leverage risk grows faster than the time to make a conscious decision — the first mistake wipes the margin.');
     if(p.side==='long'&&p.pnl<0) out.push('<b>Long without a stop.</b> Price moved against you and the risk limit was never set in advance, so the loss was decided by the market, not by you.');
     if(p.side==='short'&&p.pnl<0) out.push('<b>Short without a stop.</b> The move against the position was not limited, so you exited on the fact of closing, not at a pre-set level.');
@@ -761,6 +768,6 @@ select:focus,input:focus{border-color:var(--gold2)}
 })();
 
 </script>
-<div class="card"><b>Trade in Walt with the AI assistant</b><div class="note">Connect the assistant: Walt main screen → "Connect AI agent" → pick Mira. Partner link: the organiser may earn a referral reward — this does not affect the content and is not a recommendation.</div><a class="btn" href="https://t.me/walt/start?startapp=ref-3-4DXjUxfDxm4">Open Walt</a><a class="btn btn2" href="https://t.me/mira">Ask Mira</a><div class="note" style="margin-top:10px">Mira is the AI assistant of the "House of Elders" project: trade reviews, risk framework, signals for your positions. Reviews in the simulator follow the project's rules.</div></div>
+<div class="card"><b>Trade in Walt with the AI assistant</b><div class="note">Connect the assistant: Walt main screen → "Connect AI agent" → pick Mira. Partner link: the organiser may earn a referral reward — this does not affect the content and is not a recommendation.</div><a class="btn" href="https://t.me/walt/start?startapp=ref-3-4DXjUxfDxm4">Open Walt</a><a class="btn btn2" href="https://t.me/mira?start=ref_5170284114">Ask Mira</a><div class="note" style="margin-top:10px">Mira is the AI assistant of the "House of Elders" project: trade reviews, risk framework, signals for your positions. Via this link you get +30 points on your Mira balance, and the project earns bonuses from your subscription.</div></div>
 </body>
 </html>

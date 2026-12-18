@@ -167,10 +167,10 @@ select:focus,input:focus{border-color:var(--gold2)}
         <div class="chip" data-m="500">500</div>
       </div>
 
-      <div class="lbl" style="margin-top:14px">Стоп-лосс (цена)</div>
-      <input id="stopIn" type="number" step="any" placeholder="не задан">
-      <div class="lbl" style="margin-top:10px">Тейк-профит (цена)</div>
-      <input id="takeIn" type="number" step="any" placeholder="не задан">
+      <div class="lbl" style="margin-top:14px">Стоп-лосс (в % от входа)</div>
+      <input id="stopIn" type="number" step="0.1" min="0" placeholder="например, 2">
+      <div class="lbl" style="margin-top:10px">Тейк-профит (в % от входа)</div>
+      <input id="takeIn" type="number" step="0.1" min="0" placeholder="например, 3">
       <div id="levWarn" class="warn hide" style="margin-top:12px"></div>
 
       <div class="card hide" id="dealCard" style="margin:14px 0 0;background:var(--bg2)">
@@ -191,11 +191,11 @@ select:focus,input:focus{border-color:var(--gold2)}
 
     <div class="card hide" id="info">
       <div class="lbl">Как считается результат</div>
-      <div class="kv"><span>Баланс старт</span><b>100 000 баллов</b></div>
+      <div class="kv"><span>Баланс старт</span><b>1 000 баллов</b></div>
       <div class="kv"><span>Максимум плеча</span><b>5x</b></div>
       <div class="kv"><span>Комиссия</span><b>0,08% от размера позиции</b></div>
       <div class="kv"><span>Ликвидация</span><b>вход × (1 ∓ (1/плечо − 1,2%))</b></div>
-      <div class="kv"><span>Стоп и цель</span><b>задаёте вы перед входом</b></div>
+      <div class="kv"><span>Стоп и цель</span><b>задаёте в % от цены входа</b></div>
       <p class="rev" style="margin-top:10px">Маржа не уменьшает баланс сразу: она фиксирует размер позиции.
         При закрытии списывается комиссия, а результат добавляется к балансу.</p>
       <div class="warn" style="margin-top:10px">Тренажёр не связан с реальными деньгами и не является
@@ -323,6 +323,20 @@ select:focus,input:focus{border-color:var(--gold2)}
       }catch(e){}
     }
     return [];
+  }
+
+  // Уровни задаются в процентах от цены входа и пересчитываются в цену.
+  function stopPrice(side, entry, pct){
+    if(pct==null || !isFinite(pct) || pct<=0) return null;
+    return side==='long' ? entry*(1-pct/100) : entry*(1+pct/100);
+  }
+  function takePrice(side, entry, pct){
+    if(pct==null || !isFinite(pct) || pct<=0) return null;
+    return side==='long' ? entry*(1+pct/100) : entry*(1-pct/100);
+  }
+  function pctVal(id){
+    const v = Number($(id).value);
+    return (isFinite(v) && v>0) ? v : null;
   }
 
   function liqPrice(side, entry, lev){
@@ -481,8 +495,8 @@ select:focus,input:focus{border-color:var(--gold2)}
       $('pM').textContent    = p.margin.toLocaleString('ru-RU')+' / '+p.lev+'x';
       if(p.liq) $('pLiq').textContent = px(p.liq)+' ('+(((p.liq-p.entry)/p.entry)*100).toFixed(1)+'%)';
       else $('pLiq').textContent='—';
-      $('pStop').textContent = p.stop? px(p.stop) : 'не задан';
-      $('pTake').textContent = p.take? px(p.take) : 'не задан';
+      $('pStop').textContent = p.stop? ('-'+(p.stopPct!=null?p.stopPct:'?')+'% · '+px(p.stop)) : 'не задан';
+      $('pTake').textContent = p.take? ('+'+(p.takePct!=null?p.takePct:'?')+'% · '+px(p.take)) : 'не задан';
       $('pBal').textContent = Math.round(S.balance).toLocaleString('ru-RU')+' баллов';
     }
   }
@@ -522,16 +536,17 @@ select:focus,input:focus{border-color:var(--gold2)}
     const card=$('dealCard'); if(!card||!price) return;
     const size = margin*lev/price;
     const liq = liqPrice('long', price, lev);
-    const stopRaw = Number($('stopIn').value);
-    const stop = isFinite(stopRaw)&&stopRaw>0 ? stopRaw : null;
+    const stopPct = pctVal('stopIn');
+    const stop = stopPrice('long', price, stopPct);
+    const takePct = pctVal('takeIn');
+    const take = takePrice('long', price, takePct);
     card.classList.remove('hide');
     $('dSize').textContent = px(size)+' '+(sym==='EURUSD'?'контрактов':'шт.');
     $('dEntry').textContent = px(price);
     $('dLiq').textContent = liq? px(liq)+' ('+(((liq-price)/price)*100).toFixed(1)+'% от входа)' : '—';
     if(stop){
-      const riskPct = Math.abs(stop-price)/price*100;
       const risk = Math.abs(stop-price)*size;
-      $('dRisk').textContent = px(stop)+' · '+riskPct.toFixed(2)+'% цены · '+Math.round(risk)+' баллов';
+      $('dRisk').textContent = '-'+stopPct+'% · цена '+px(stop)+' · риск '+Math.round(risk)+' баллов';
     } else $('dRisk').textContent='стоп не задан';
     $('dFee').textContent = px(size*FEE*2)+' баллов';
   }
@@ -548,21 +563,13 @@ select:focus,input:focus{border-color:var(--gold2)}
     if(S.pos){ alert('Позиция уже открыта. Сначала закройте её.'); return; }
     if(margin>S.balance){ alert('Недостаточно баллов: доступно '+Math.round(S.balance)); return; }
     const size = margin*lev/entry;
-    const stopRaw = Number($('stopIn').value);
-    const takeRaw = Number($('takeIn').value);
-    const stop = isFinite(stopRaw)&&stopRaw>0 ? stopRaw : null;
-    const take = isFinite(takeRaw)&&takeRaw>0 ? takeRaw : null;
-    // стоп должен быть с правильной стороны от входа
-    if(stop){
-      if(side==='long' && stop>=entry){ alert('Стоп лонга должен быть ниже цены входа.'); return; }
-      if(side==='short' && stop<=entry){ alert('Стоп шорта должен быть выше цены входа.'); return; }
-    }
-    if(take){
-      if(side==='long' && take<=entry){ alert('Цель лонга должна быть выше цены входа.'); return; }
-      if(side==='short' && take>=entry){ alert('Цель шорта должна быть ниже цены входа.'); return; }
-    }
+    const stopPct = pctVal('stopIn');
+    const takePct = pctVal('takeIn');
+    const stop = stopPrice(side, entry, stopPct);
+    const take = takePrice(side, entry, takePct);
+
     S.pos = {sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry,
-             opened:Date.now(), stop:stop, take:take, liq:liqPrice(side, entry, lev)};
+             opened:Date.now(), stop:stop, take:take, stopPct:stopPct, takePct:takePct, liq:liqPrice(side, entry, lev)};
     // Маржа списывается с баланса при открытии и возвращается при закрытии.
     S.balance -= margin;
     save(S); render(); show('scr-pos'); startPoll(); drawChart();
@@ -601,7 +608,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     S.balance += p.margin + pnl - fee;
     const rec={sym:p.sym,side:p.side,entry:p.entry,exit:cur,pnl:Math.round(pnl*100)/100,
                fee:Math.round(fee*100)/100,lev:p.lev,margin:p.margin,
-               stop:p.stop||null, take:p.take||null, liq:p.liq||null,
+               stop:p.stop||null, take:p.take||null, stopPct:p.stopPct||null, takePct:p.takePct||null, liq:p.liq||null,
                reason: reason || 'закрыл вручную', closed:new Date().toISOString()};
     S.history.push(rec);
     S.last=rec; S.pos=null; save(S);
@@ -627,8 +634,8 @@ select:focus,input:focus{border-color:var(--gold2)}
 
   function review(p){
     const out=[]; const move=Math.abs(p.exit-p.entry)/p.entry*100;
-    if(p.stop) out.push('<b>Стоп был задан заранее: '+px(p.stop)+'.</b> Позиция закрылась сама на заранее выбранном уровне — это и есть работа в Walt.');
-    if(p.take) out.push('<b>Цель была задана заранее: '+px(p.take)+'.</b> Выход записан до входа — результат не зависит от настроения в момент закрытия.');
+    if(p.stop) out.push('<b>Стоп был задан заранее: -'+(p.stopPct!=null?p.stopPct:'?')+'% ('+px(p.stop)+').</b> Позиция закрылась сама на заранее выбранном уровне — это и есть работа в Walt.');
+    if(p.take) out.push('<b>Цель была задана заранее: +'+(p.takePct!=null?p.takePct:'?')+'% ('+px(p.take)+').</b> Выход записан до входа — результат не зависит от настроения в момент закрытия.');
     if(p.lev>3) out.push('<b>Плечо '+p.lev+'x выше рабочего диапазона (до 3x).</b> При таком плече риск растёт быстрее, чем время на осознанное решение — на первой ошибке маржа обнуляется.');
     if(p.side==='long'&&p.pnl<0) out.push('<b>Лонг без стопа.</b> Цена пошла против, а ограничение риска не было задано заранее, поэтому убыток определился не вашим решением, а ходом рынка.');
     if(p.side==='short'&&p.pnl<0) out.push('<b>Шорт без стопа.</b> Рост против позиции не был ограничен, и выход произошёл по факту закрытия, а не по заранее поставленному уровню.');
@@ -755,6 +762,6 @@ select:focus,input:focus{border-color:var(--gold2)}
   if(!tg){ $('srcNote').textContent='открыто в браузере — Telegram-функции недоступны'; }
 })();
 </script>
-<div class="card"><b>Торгуйте в Walt вместе с ИИ-ассистентом</b><div class="note">Подключите ассистента: главный экран Walt → «Connect AI agent» → выберите Mira. Ссылка партнёрская: организатор может получить вознаграждение от партнёра — это не влияет на содержание материала и не является рекомендацией.</div><a class="btn" href="https://t.me/walt/start?startapp=ref-3-4DXjUxfDxm4">Открыть Walt</a><a class="btn btn2" href="https://t.me/mira">Спросить у Mira</a><div class="note" style="margin-top:10px">Mira — ИИ-ассистент проекта «Дом старейшин»: разбор сделки, риск-рамка, сигналы по вашим позициям. Разбор в тренажёре — по правилам проекта.</div></div>
+<div class="card"><b>Торгуйте в Walt вместе с ИИ-ассистентом</b><div class="note">Подключите ассистента: главный экран Walt → «Connect AI agent» → выберите Mira. Ссылка партнёрская: организатор может получить вознаграждение от партнёра — это не влияет на содержание материала и не является рекомендацией.</div><a class="btn" href="https://t.me/walt/start?startapp=ref-3-4DXjUxfDxm4">Открыть Walt</a><a class="btn btn2" href="https://t.me/mira?start=ref_5170284114">Спросить у Mira</a><div class="note" style="margin-top:10px">Mira — ИИ-ассистент проекта «Дом старейшин»: разбор сделки, риск-рамка, сигналы по вашим позициям. По ссылке вы получаете +30 🪙 на баланс Mira, а проект «Дом старейшин» — бонусы от вашей подписки.</div></div>
 </body>
 </html>
