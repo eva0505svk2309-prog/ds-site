@@ -8,7 +8,7 @@ const SECRET = (process.env.VK_CALLBACK_SECRET || "").trim();
 const LOG = process.env.VK_LOG_PATH || "/data/vk_callback.log";
 // Комната: проверка доступа через бота + проверка подписи Telegram initData
 const ROOM_KEY = (process.env.ROOM_SECRET || "").trim();
-const BOT_TOKEN = (process.env.DSBOT_TOKEN || "").trim();
+const BOT_TOKENS = [process.env.DSBOT_TOKEN || "", process.env.DSBOT_EN_TOKEN || ""].map(function (t) { return t.trim(); }).filter(Boolean);
 const ROOM_API = (process.env.ROOM_BOT_URL || "https://bot.domstareishin.ru").replace(/\/+$/, "");
 
 const MIME = {
@@ -154,7 +154,7 @@ function serveFile(req, res) {
 
 // ---- Комната: проверка доступа ----
 function verifyInitData(initData) {
-  if (!initData || !BOT_TOKEN) return null;
+  if (!initData || !BOT_TOKENS.length) return null;
   const crypto = require("crypto");
   const q = {};
   initData.split("&").forEach(function (part) {
@@ -164,10 +164,13 @@ function verifyInitData(initData) {
   const hash = q.hash; if (!hash) return null;
   const dataCheck = Object.keys(q).filter(function (k) { return k !== "hash"; })
     .sort().map(function (k) { return k + "=" + q[k]; }).join("\n");
-  const secret = crypto.createHmac("sha256", "WebAppData").update(BOT_TOKEN).digest();
-  const check = crypto.createHmac("sha256", secret).update(dataCheck).digest("hex");
-  if (check !== hash) return null;
-  try { return q.user ? JSON.parse(q.user) : null; } catch (e) { return null; }
+  for (let i = 0; i < BOT_TOKENS.length; i++) {
+    const secret = crypto.createHmac("sha256", "WebAppData").update(BOT_TOKENS[i]).digest();
+    const check = crypto.createHmac("sha256", secret).update(dataCheck).digest("hex");
+    if (check !== hash) continue;
+    try { return q.user ? JSON.parse(q.user) : null; } catch (e) { return null; }
+  }
+  return null;
 }
 
 function botRoom(p, body) {
