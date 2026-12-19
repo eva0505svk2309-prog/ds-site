@@ -283,6 +283,16 @@ select:focus,input:focus{border-color:var(--gold2)}
   }
   function save(s){ try{ localStorage.setItem(key(), JSON.stringify(s)); }catch(e){} }
 
+
+  // ---- Room access check on the server ----
+  async function roomAccess(){
+    try{
+      const r=await fetch('/api/room/access',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({initData:(tg&&tg.initData)?tg.initData:''})});
+      const d=await r.json();
+      return d&&d.ok?d:{ok:false,error:(d&&d.error)||'Private room access required'};
+    }catch(e){ return {ok:false,error:'Server unavailable'}; }
+  }
   let S = load();
   let lev = 2, timer=null, pendingClose=null;
 
@@ -656,10 +666,16 @@ select:focus,input:focus{border-color:var(--gold2)}
   async function aiReview(rec){
     const box=$('rAi');
     if(!box) return;
+    const acc=await roomAccess();
+    if(!acc.ok){
+      box.innerHTML='<li>'+String(acc.error||'Private room access required')+'</li>'
+        +'<li>Buy reviews with /room or activate a promo code.</li>';
+      return;
+    }
     box.innerHTML='<li>AI review is being prepared…</li>';
     try{
       const r=await fetch('/api/ai-review',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({uid:uid(),sym:rec.sym,side:rec.side,entry:rec.entry,exit:rec.exit,
+        body:JSON.stringify({uid:uid(),initData:(tg&&tg.initData)?tg.initData:'',sym:rec.sym,side:rec.side,entry:rec.entry,exit:rec.exit,
           pnl:rec.pnl,fee:rec.feeTotal,feeExit:rec.fee,lev:rec.lev,margin:rec.margin,
           stopPct:rec.stopPct||null,takePct:rec.takePct||null,reason:rec.reason})});
       const d=await r.json();

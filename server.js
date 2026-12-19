@@ -6,6 +6,10 @@ const PORT = process.env.PORT || 8080;
 const ROOT = process.cwd();
 const SECRET = (process.env.VK_CALLBACK_SECRET || "").trim();
 const LOG = process.env.VK_LOG_PATH || "/data/vk_callback.log";
+// Комната: проверка доступа через бота + проверка подписи Telegram initData
+const ROOM_KEY = (process.env.ROOM_SECRET || "").trim();
+const BOT_TOKEN = (process.env.DSBOT_TOKEN || "").trim();
+const ROOM_API = (process.env.ROOM_BOT_URL || "https://bot.domstareishin.ru").replace(/\/+$/, "");
 
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -100,6 +104,8 @@ async function getTicker24(sym) {
   return null;
 }
 
+const DEFAULT_TILES = ["BTC", "ETH", "SOL", "ZEC", "XAU", "US100", "SPY", "NVDA", "PUMP", "LINK"];
+
 async function getTiles(list) {
   const out = {};
   await Promise.all(list.map(async function (sym) {
@@ -142,6 +148,58 @@ function serveFile(req, res) {
       res.writeHead(200, { "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream" });
       res.end(buf);
     });
+  });
+}
+
+
+// ---- Комната: проверка доступа ----
+function verifyInitData(initData) {
+  if (!initData || !BOT_TOKEN) return null;
+  const crypto = require("crypto");
+  const q = {};
+  initData.split("&").forEach(function (part) {
+    const i = part.indexOf("=");
+    if (i > 0) q[decodeURIComponent(part.slice(0, i))] = decodeURIComponent(part.slice(i + 1).replace(/\+/g, " "));
+  });
+  const hash = q.hash; if (!hash) return null;
+  const dataCheck = Object.keys(q).filter(function (k) { return k !== "hash"; })
+    .sort().map(function (k) { return k + "=" + q[k]; }).join("\n");
+  const secret = crypto.createHmac("sha256", "WebAppData").update(BOT_TOKEN).digest();
+  const check = crypto.createHmac("sha256", secret).update(dataCheck).digest("hex");
+  if (check !== hash) return null;
+  try { return q.user ? JSON.parse(q.user) : null; } catch (e) { return null; }
+}
+
+function botRoom(p, body) {
+  return new Promise(function (resolve) {
+    const data = body ? JSON.stringify(body) : null;
+    const req = require("https").request(ROOM_API + p, {
+      method: body ? "POST" : "GET",
+      headers: Object.assign({
+        "X-Room-Key": ROOM_KEY, "Accept": "application/json",
+      }, body ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } : {}),
+    }, function (res) {
+      let raw = "";
+      res.on("data", function (d) { raw += d; });
+      res.on("end", function () {
+        try { resolve(JSON.parse(raw)); } catch (e) { resolve({ ok: false, reason: "bad_answer" }); }
+      });
+    });
+    req.on("error", function () { resolve({ ok: false, reason: "bot_unreachable" }); });
+    req.setTimeout(20000, function () { req.destroy(); resolve({ ok: false, reason: "bot_timeout" }); });
+    if (data) req.write(data);
+    req.end();
+  });
+}
+
+function checkRoomAccess(initData) {
+  const user = verifyInitData(initData);
+  if (!user) return Promise.resolve({ ok: false, reason: "no_signature" });
+  if (!ROOM_KEY) return Promise.resolve({ ok: false, reason: "no_secret" });
+  return botRoom("/api/room/check?uid=" + encodeURIComponent(String(user.id))).then(function (r) {
+    if (!r || !r.ok) return { ok: false, reason: (r && r.reason) || "no_access" };
+    r.uid = String(user.id);
+    return r;
   });
 }
 
@@ -409,30 +467,50 @@ function handleAiReview(req, res) {
   req.on("end", function () {
     let t = {};
     try { t = JSON.parse(body || "{}"); } catch (e) { t = {}; }
-    const uid = String(t.uid || "anon");
-    const q = quotaState(uid);
-    if (q.requests >= q.maxRequests) {
-      res.writeHead(429, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
-      res.end(JSON.stringify({ ok: false, error: "Лимит ИИ-разборов на сегодня исчерпан (" + q.maxRequests + ")." }));
-      return;
-    }
-    const c = computeTrade(t);
-    const numbers = numbersText(c);
-    const base = ruleReview(c);
-    askModel(AI_PROMPT.replace("{D}", JSON.stringify(c, null, 1))).then(function (r) {
-      let text = base;
-      let extra = "";
-      if (r.ok && aiUsable(r.text)) {
-        extra = r.text.trim();
-        quotaAdd(uid, Math.max(1, Math.floor(extra.length / 4)));
+    // Доступ в комнату: подпись Telegram + живая проверка у бота.
+    checkRoomAccess(t.initData).then(function (acc) {
+      if (!acc.ok) {
+        res.writeHead(403, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+        res.end(JSON.stringify({ ok: false, error: "Нужен доступ в приватную комнату: купите разборы или активируйте промокод.", reason: acc.reason }));
+        return;
       }
-      const st = quotaState(uid);
-      res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
-      res.end(JSON.stringify({
-        ok: true, numbers: numbers, text: text, extra: extra,
-        source: extra ? "rules+ai" : "rules",
-        quota: { requests: st.requests, max_requests: st.maxRequests, tokens: st.tokens, max_tokens: st.maxTokens },
-      }));
+      const uid = String(acc.uid || "0");
+      const q = quotaState(uid);
+      if (q.requests >= q.maxRequests) {
+        res.writeHead(429, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+        res.end(JSON.stringify({ ok: false, error: "Лимит ИИ-разборов на сегодня исчерпан (" + q.maxRequests + ")." }));
+        return;
+      }
+      // Списываем один разбор у бота (счётчик тарифа и дневной потолок).
+      botRoom("/api/room/use", { uid: uid }).then(function (use) {
+        if (!use || !use.ok) {
+          const msg = (use && use.reason === "daily_limit")
+            ? "Дневной лимит разборов по вашему тарифу исчерпан. Завтра продолжим."
+            : "Разборы по вашему тарифу закончились. Продлите доступ командой /room.";
+          res.writeHead(403, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+          res.end(JSON.stringify({ ok: false, error: msg, reason: (use && use.reason) || "no_reviews" }));
+          return;
+        }
+        const c = computeTrade(t);
+        const numbers = numbersText(c);
+        const base = ruleReview(c);
+        askModel(AI_PROMPT.replace("{D}", JSON.stringify(c, null, 1))).then(function (r) {
+          let text = base;
+          let extra = "";
+          if (r.ok && aiUsable(r.text)) {
+            extra = r.text.trim();
+            quotaAdd(uid, Math.max(1, Math.floor(extra.length / 4)));
+          }
+          const st = quotaState(uid);
+          res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+          res.end(JSON.stringify({
+            ok: true, numbers: numbers, text: text, extra: extra,
+            source: extra ? "rules+ai" : "rules",
+            room: { tariff: acc.tariff, until: acc.until, reviews_left: use.reviews_left, per_day: use.per_day },
+            quota: { requests: st.requests, max_requests: st.maxRequests, tokens: st.tokens, max_tokens: st.maxTokens },
+          }));
+        });
+      });
     });
   });
 }
@@ -442,6 +520,25 @@ const server = http.createServer(function (req, res) {
   if (req.method === "GET" && req.url.indexOf("/health") === 0) {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, ts: Date.now() }));
+    return;
+  }
+  if (req.method === "POST" && req.url.indexOf("/api/room/access") === 0) {
+    let b = "";
+    req.on("data", function (c) { b += c; if (b.length > 100000) req.destroy(); });
+    req.on("end", function () {
+      let t = {};
+      try { t = JSON.parse(b || "{}"); } catch (e) { t = {}; }
+      checkRoomAccess(t.initData).then(function (acc) {
+        if (!acc.ok) {
+          res.writeHead(403, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });
+          res.end(JSON.stringify({ ok: false, error: "Нужен доступ в приватную комнату: купите разборы или активируйте промокод.", reason: acc.reason }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: true, tariff: acc.tariff, until: acc.until,
+          reviews_left: acc.reviews_left, per_day: acc.per_day, unlimited: acc.unlimited }));
+      });
+    });
     return;
   }
   if (req.method === "GET" && req.url.indexOf("/api/price") === 0) {
@@ -458,7 +555,8 @@ const server = http.createServer(function (req, res) {
   }
   if (req.method === "GET" && req.url.indexOf("/api/tiles") === 0) {
     const u = new URL(req.url, "http://x");
-    const syms = String(u.searchParams.get("syms") || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    let syms = String(u.searchParams.get("syms") || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!syms.length) syms = DEFAULT_TILES.slice();
     getTiles(syms.slice(0, 30)).then(function (data) {
       res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ ok: true, tiles: data, ts: Date.now() }));
