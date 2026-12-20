@@ -57,7 +57,10 @@ const SYMBOL_MAP = {
 };
 // Пары, у которых котировки на Binance устарели (TONUSDT отдаёт данные только
 // до 30.06.2026) — для них берём Yahoo Finance.
-const YAHOO_FIRST = { "TON": "GRAM-USD", "GRAM": "GRAM-USD" };
+const YAHOO_FIRST = {
+  "TON": "GRAM-USD", "GRAM": "GRAM-USD",
+  "ANT": "ANT", "PAXG": "GC=F"
+};
 const FX_PAIRS = ["EURUSD", "EURUSDT", "EUR"];
 
 function binSymbol(sym) {
@@ -97,7 +100,7 @@ async function yahooChart(sym, interval, limit) {
   const y = yahooSymbol(sym);
   if (!y) return null;
   const iv = interval || "1h";
-  const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(y) +
+  const url = "https://query2.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(y) +
     "?interval=" + iv + "&range=" + (iv === "1d" ? "1mo" : "5d");
   try {
     const d = await fetchJson(url);
@@ -118,7 +121,7 @@ async function yahooQuote(sym) {
   const y = yahooSymbol(sym);
   if (!y) return null;
   try {
-    const d = await fetchJson("https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(y) + "?interval=1d&range=5d");
+    const d = await fetchJson("https://query2.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(y) + "?interval=1d&range=5d");
     const r = d && d.chart && d.chart.result && d.chart.result[0];
     if (!r) return null;
     const meta = r.meta || {};
@@ -146,11 +149,18 @@ async function getPrice(sym) {
   const now = Date.now();
   if (priceCache[code] && now - priceCache[code].t < PRICE_TTL) return priceCache[code].v;
   let v = null;
-  try {
-    const d = await fetchJson("https://data-api.binance.vision/api/v3/ticker/price?symbol=" + code);
-    const p = parseFloat(d.price);
-    if (p > 0) v = p;
-  } catch (e) { v = null; }
+  const yFirst = YAHOO_FIRST[raw];
+  if (yFirst) {
+    const q = await yahooQuote(yFirst);
+    if (q) v = q.price;
+  }
+  if (!v) {
+    try {
+      const d = await fetchJson("https://data-api.binance.vision/api/v3/ticker/price?symbol=" + code);
+      const p = parseFloat(d.price);
+      if (p > 0) v = p;
+    } catch (e) { v = null; }
+  }
   if (!v) {
     const q = await yahooQuote(raw);
     if (q) v = q.price;
@@ -168,6 +178,12 @@ const CHART_TTL = 2000;
 // ---- Плитки: цена + изменение за 24 часа для набора инструментов ----
 async function getTicker24(sym) {
   const code = binSymbol(sym);
+  const raw = String(sym || "").toUpperCase();
+  const yFirst = YAHOO_FIRST[raw];
+  if (yFirst) {
+    const q = await yahooQuote(yFirst);
+    if (q) return q;
+  }
   try {
     const d = await fetchJson("https://data-api.binance.vision/api/v3/ticker/24hr?symbol=" + code);
     const p = parseFloat(d.lastPrice);
