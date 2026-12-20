@@ -69,6 +69,11 @@ function binSymbol(sym) {
   if (code === "FX") code = "EURUSD";
   if (SYMBOL_MAP[code]) return SYMBOL_MAP[code];
   if (/(USDT|USDC|BUSD)$/.test(code)) return code;
+  // Котировки приходят в виде BTCUSD / PAXGUSD / TONUSD — Binance ждёт пару к USDT
+  if (/USD$/.test(code)) {
+    const base = code.slice(0, -3);
+    if (base) return base + "USDT";
+  }
   return code + "USDT";
 }
 
