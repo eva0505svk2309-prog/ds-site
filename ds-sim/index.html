@@ -124,6 +124,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     </div>
   </div>
 
+  <div id="scr-pick">
     <div class="card">
       <div class="bal"><span>Виртуальный баланс</span><b id="bal">1 000</b></div>
     </div>
@@ -203,22 +204,20 @@ select:focus,input:focus{border-color:var(--gold2)}
     </div>
   </div>
 
-  <!-- ЭКРАН 2: ПОЗИЦИЯ -->
+  </div>
+
+  <!-- ЭКРАН 2: ПОЗИЦИИ -->
   <div id="scr-pos" class="hide">
     <div class="card">
       <div class="bal" style="margin-bottom:10px">
-        <span id="posTitle">Позиция</span>
+        <span id="posTitle">Позиции</span>
         <b id="pnl">0</b>
       </div>
-      <div class="kv"><span>Вход</span><b id="pEntry">—</b></div>
-      <div class="kv"><span>Текущая цена</span><b id="pCur">—</b></div>
-      <div class="kv"><span>Размер позиции</span><b id="pSize">—</b></div>
-      <div class="kv"><span>Маржа / плечо</span><b id="pM">—</b></div>
-      <div class="kv"><span>Ликвидация</span><b id="pLiq">—</b></div>
-      <div class="kv"><span>Стоп-лосс</span><b id="pStop">—</b></div>
-      <div class="kv"><span>Тейк-профит</span><b id="pTake">—</b></div>
+      <div class="kv"><span>Открытых позиций</span><b id="pCount">0</b></div>
       <div class="kv"><span>Баланс</span><b id="pBal">—</b></div>
-      <button class="btn ghost" id="bClose">Закрыть позицию и получить разбор</button>
+      <div id="pList" style="margin-top:10px"></div>
+      <button class="btn ghost" id="bClose">Закрыть последнюю позицию и получить разбор</button>
+      <button class="btn ghost" id="bBack" style="margin-top:8px">К выбору инструмента</button>
     </div>
   </div>
 
@@ -273,10 +272,21 @@ select:focus,input:focus{border-color:var(--gold2)}
   function uid(){ return (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? String(tg.initDataUnsafe.user.id) : 'anon'; }
   function key(){ return 'ds_sim_v2_'+uid(); }
   function load(){
-    try{ const s=JSON.parse(localStorage.getItem(key())||'null'); if(s) return s; }catch(e){}
-    return {balance:START_BAL, pos:null, history:[], uid:uid()};
+    try{ const s=JSON.parse(localStorage.getItem(key())||'null'); if(s){ if(!Array.isArray(s.positions)) s.positions = s.pos?[s.pos]:[]; if(!s.aiSeen) s.aiSeen={}; if(!s.sentBot) s.sentBot={}; return s; } }catch(e){}
+    return {balance:START_BAL, pos:null, positions:[], history:[], aiSeen:{}, sentBot:{}, uid:uid()};
   }
   function save(s){ try{ localStorage.setItem(key(), JSON.stringify(s)); }catch(e){} }
+
+  function P(){ if(!Array.isArray(S.positions)) S.positions = S.pos?[S.pos]:[]; return S.positions; }
+  // ---- кнопка «назад» Telegram ----
+  function backBtn(off){
+    try{
+      if(!tg || !tg.BackButton) return;
+      if(off){ tg.BackButton.hide(); return; }
+      tg.BackButton.onClick(()=>{ show('scr-pick'); render(); });
+      tg.BackButton.show();
+    }catch(e){}
+  }
 
 
   // ---- Доступ в комнату: проверка у сервера ----
@@ -374,13 +384,14 @@ select:focus,input:focus{border-color:var(--gold2)}
     cs.forEach(c=>{ hi=Math.max(hi,c[2]); lo=Math.min(lo,c[3]); });
     const lines = [];
     const curSym = $('sym').value;
-    // уровни позиции рисуем только по её символу: иначе график другого актива ломает шкалу
-    if(S.pos && S.pos.sym === curSym){
-      lines.push(S.pos.entry);
-      if(S.pos.liq) lines.push(S.pos.liq);
-      if(S.pos.stop) lines.push(S.pos.stop);
-      if(S.pos.take) lines.push(S.pos.take);
-    }
+    // уровни позиций рисуем только по их символу: иначе график другого актива ломает шкалу
+    const ps = P().filter(p=>p.sym===curSym);
+    ps.forEach(function(p){
+      lines.push(p.entry);
+      if(p.liq) lines.push(p.liq);
+      if(p.stop) lines.push(p.stop);
+      if(p.take) lines.push(p.take);
+    });
     lines.forEach(v=>{ if(typeof v==='number'&&isFinite(v)&&v>0){ hi=Math.max(hi,v); lo=Math.min(lo,v); } });
     if(!(hi>lo)){ hi=hi*1.001||1; lo=lo*0.999||0.5; }
     const pad = (hi-lo)*0.08 || hi*0.01 || 1;
@@ -434,12 +445,12 @@ select:focus,input:focus{border-color:var(--gold2)}
       ctx.fillStyle=color; ctx.font='9px -apple-system,sans-serif'; ctx.textAlign='right';
       ctx.fillText(label, right-2, y-3);
     }
-    if(S.pos && S.pos.sym === ($('sym').value)){
-      if(S.pos.liq) levelLine(S.pos.liq, '#8b93a7', 'ликв. '+px(S.pos.liq));
-      if(S.pos.stop) levelLine(S.pos.stop, '#ff4d5e', 'стоп '+px(S.pos.stop));
-      if(S.pos.take) levelLine(S.pos.take, '#00d17e', 'цель '+px(S.pos.take));
-      levelLine(S.pos.entry, S.pos.side==='long'?'#00d17e':'#ff4d5e', 'вход '+px(S.pos.entry));
-    }
+    P().filter(p=>p.sym===($('sym').value)).forEach(function(p){
+      if(p.liq) levelLine(p.liq, '#8b93a7', 'ликв. '+px(p.liq));
+      if(p.stop) levelLine(p.stop, '#ff4d5e', 'стоп '+px(p.stop));
+      if(p.take) levelLine(p.take, '#00d17e', 'цель '+px(p.take));
+      levelLine(p.entry, p.side==='long'?'#00d17e':'#ff4d5e', 'вход '+px(p.entry));
+    });
 
     // шапка: тикер и изменение
     const first = cs[0][4], chg = (livePrice-first)/first*100;
@@ -488,27 +499,48 @@ select:focus,input:focus{border-color:var(--gold2)}
     ['scr-pick','scr-pos','scr-rev'].forEach(x=>$(x).classList.add('hide'));
     $(id).classList.remove('hide');
     window.scrollTo(0,0);
+    try{ backBtn(id==='scr-pick'); }catch(e){}
   }
   function render(){
+    const ps = P();
     $('bal').textContent = Math.round(S.balance).toLocaleString('ru-RU');
-    if(S.pos){
-      const p=S.pos;
-      $('posTitle').textContent = (p.side==='long'?'ЛОНГ ':'ШОРТ ')+p.sym;
+    const list = $('pList');
+    if(!ps.length){
+      $('posTitle').textContent = 'Позиции';
+      $('pnl').textContent = '0';
+      $('pnl').className = 'pnl';
+      $('pCount').textContent = '0';
+      $('pBal').textContent = Math.round(S.balance).toLocaleString('ru-RU')+' баллов';
+      if(list) list.innerHTML = '<div class="rev">Открытых позиций нет. Выберите инструмент и откройте сделку.</div>';
+      return;
+    }
+    let total = 0;
+    const rows = ps.map(function(p){
       const v = p.cur!=null ? p.cur : p.entry;
       const pnl = (v-p.entry)*p.size*(p.side==='long'?1:-1);
-      const el=$('pnl');
-      el.textContent = (pnl>=0?'+':'−')+Math.abs(pnl).toLocaleString('ru-RU',{maximumFractionDigits:2})+' баллов';
-      el.className = 'pnl '+(pnl>=0?'up':'down');
-      $('pEntry').textContent = px(p.entry);
-      $('pCur').textContent  = px(v);
-      $('pSize').textContent = px(p.size);
-      $('pM').textContent    = p.margin.toLocaleString('ru-RU')+' / '+p.lev+'x';
-      if(p.liq) $('pLiq').textContent = px(p.liq)+' ('+(((p.liq-p.entry)/p.entry)*100).toFixed(1)+'%)';
-      else $('pLiq').textContent='—';
-      $('pStop').textContent = p.stop? ('-'+(p.stopPct!=null?p.stopPct:'?')+'% · '+px(p.stop)) : 'не задан';
-      $('pTake').textContent = p.take? ('+'+(p.takePct!=null?p.takePct:'?')+'% · '+px(p.take)) : 'не задан';
-      $('pBal').textContent = Math.round(S.balance).toLocaleString('ru-RU')+' баллов';
-    }
+      total += pnl;
+      const stopTxt = p.stop? ('-'+(p.stopPct!=null?p.stopPct:'?')+'% · '+px(p.stop)) : 'не задан';
+      const takeTxt = p.take? ('+'+(p.takePct!=null?p.takePct:'?')+'% · '+px(p.take)) : 'не задан';
+      const liqTxt = p.liq? (px(p.liq)+' ('+(((p.liq-p.entry)/p.entry)*100).toFixed(1)+'%)') : '—';
+      return '<div class="card" style="background:var(--bg2);margin:8px 0">' +
+        '<div class="bal" style="margin-bottom:8px"><span>'+(p.side==='long'?'ЛОНГ ':'ШОРТ ')+p.sym+'</span>' +
+        '<b class="'+(pnl>=0?'up':'down')+'">'+(pnl>=0?'+':'-')+Math.abs(pnl).toLocaleString('ru-RU',{maximumFractionDigits:2})+' баллов</b></div>' +
+        '<div class="kv"><span>Вход</span><b>'+px(p.entry)+'</b></div>' +
+        '<div class="kv"><span>Текущая цена</span><b>'+px(v)+'</b></div>' +
+        '<div class="kv"><span>Размер позиции</span><b>'+px(p.size)+'</b></div>' +
+        '<div class="kv"><span>Маржа / плечо</span><b>'+p.margin.toLocaleString('ru-RU')+' / '+p.lev+'x</b></div>' +
+        '<div class="kv"><span>Ликвидация</span><b>'+liqTxt+'</b></div>' +
+        '<div class="kv"><span>Стоп-лосс</span><b>'+stopTxt+'</b></div>' +
+        '<div class="kv"><span>Тейк-профит</span><b>'+takeTxt+'</b></div>' +
+        '<button class="btn ghost" data-close="'+p.id+'" style="margin-top:10px">Закрыть и получить разбор</button></div>';
+    });
+    $('posTitle').textContent = ps.length===1 ? 'Позиция' : 'Позиции';
+    const el = $('pnl');
+    el.textContent = (total>=0?'+':'-')+Math.abs(total).toLocaleString('ru-RU',{maximumFractionDigits:2})+' баллов';
+    el.className = 'pnl '+(total>=0?'up':'down');
+    $('pCount').textContent = String(ps.length);
+    $('pBal').textContent = Math.round(S.balance).toLocaleString('ru-RU')+' баллов';
+    if(list) list.innerHTML = rows.join('');
   }
 
   // ---- выбор ----
@@ -570,7 +602,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     $('bLong').disabled=$('bShort').disabled=false;
     $('bLong').textContent='Лонг'; $('bShort').textContent='Шорт';
     if(!entry){ alert('Не удалось получить котировку. Попробуйте другой инструмент.'); return; }
-    if(S.pos){ alert('Позиция уже открыта. Сначала закройте её.'); return; }
+    if(P().length>=4){ alert('Открыто максимум 4 позиции. Закройте одну, чтобы открыть новую.'); return; }
     if(margin>S.balance){ alert('Недостаточно баллов: доступно '+Math.round(S.balance)); return; }
     const size = margin*lev/entry;
     const stopPct = pctVal('stopIn');
@@ -578,8 +610,9 @@ select:focus,input:focus{border-color:var(--gold2)}
     const stop = stopPrice(side, entry, stopPct);
     const take = takePrice(side, entry, takePct);
 
-    S.pos = {sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry,
-             opened:Date.now(), stop:stop, take:take, stopPct:stopPct, takePct:takePct, liq:liqPrice(side, entry, lev)};
+    S.positions = P();
+    S.positions.push({id: Date.now()+'-'+Math.random().toString(36).slice(2,7), sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry,
+             opened:Date.now(), stop:stop, take:take, stopPct:stopPct, takePct:takePct, liq:liqPrice(side, entry, lev)});
     // Маржа и комиссия за вход списываются с баланса сразу, как в Walt.
     S.balance -= margin + size*entry*FEE;
     save(S); render(); show('scr-pos'); startPoll(); drawChart();
@@ -588,30 +621,41 @@ select:focus,input:focus{border-color:var(--gold2)}
   $('bShort').onclick=()=>open('short');
   $('bInfo').onclick=()=>$('info').classList.toggle('hide');
   $('bAgain').onclick=()=>{ show('scr-pick'); render(); };
+  $('bBack').onclick=()=>{ show('scr-pick'); render(); };
+  document.addEventListener('click', function(ev){
+    const b = ev.target && ev.target.closest ? ev.target.closest('[data-close]') : null;
+    if(b){ const id=b.getAttribute('data-close'); closeById(id,null); }
+  });
 
   // ---- опрос цены ----
   function startPoll(){
     if(timer) clearInterval(timer);
     timer=setInterval(async()=>{
-      if(!S.pos) { clearInterval(timer); timer=null; return; }
-      const v=await getPrice(S.pos.sym);
-      if(v){
-        S.pos.cur=v; save(S); render(); drawChart();
-        // авто-закрытие по стоп-лоссу и тейк-профиту — как в Walt
-        const p=S.pos;
-        if(p.stop && ((p.side==='long'&&v<=p.stop)||(p.side==='short'&&v>=p.stop))){
-          closePosition(v,'стоп'); return;
-        }
-        if(p.take && ((p.side==='long'&&v>=p.take)||(p.side==='short'&&v<=p.take))){
-          closePosition(v,'цель'); return;
+      const ps = P();
+      if(!ps.length){ clearInterval(timer); timer=null; return; }
+      for(const p of ps){
+        const v = await getPrice(p.sym);
+        if(v){
+          p.cur=v;
+          // авто-закрытие по стоп-лоссу и тейк-профиту — как в Walt
+          if(p.stop && ((p.side==='long'&&v<=p.stop)||(p.side==='short'&&v>=p.stop))){
+            save(S); await closeById(p.id, v, 'стоп'); return;
+          }
+          if(p.take && ((p.side==='long'&&v>=p.take)||(p.side==='short'&&v<=p.take))){
+            save(S); await closeById(p.id, v, 'цель'); return;
+          }
         }
       }
+      save(S); render(); drawChart();
     }, 3000);
   }
 
   // ---- закрытие + разбор ----
-  async function closePosition(price, reason){
-    const p=S.pos; if(!p) return;
+  async function closeById(id, price, reason){
+    const ps = P();
+    const idx = ps.findIndex(x=>x.id===id);
+    if(idx<0) return;
+    const p = ps[idx];
     const cur = price || (await getPrice(p.sym)) || p.cur || p.entry;
     const pnl=(cur-p.entry)*p.size*(p.side==='long'?1:-1);
     const fee=p.size*cur*FEE;                  // комиссия за выход: 0,08% от номинала (size × цена)
@@ -620,12 +664,18 @@ select:focus,input:focus{border-color:var(--gold2)}
     const rec={sym:p.sym,side:p.side,entry:p.entry,exit:cur,pnl:Math.round(pnl*100)/100,
                fee:Math.round(fee*100)/100, feeTotal:Math.round((fee+feeIn)*100)/100, lev:p.lev,margin:p.margin,
                stop:p.stop||null, take:p.take||null, stopPct:p.stopPct||null, takePct:p.takePct||null, liq:p.liq||null,
-               reason: reason || 'закрыл вручную', closed:new Date().toISOString()};
+               id:p.id, reason: reason || 'закрыл вручную', closed:new Date().toISOString()};
+    S.positions = ps; S.positions.splice(idx,1);
     S.history.push(rec);
-    S.last=rec; S.pos=null; save(S);
-    if(timer){clearInterval(timer); timer=null;}
-    drawChart();
+    S.last=rec; save(S);
+    if(!P().length && timer){clearInterval(timer); timer=null;}
+    render(); drawChart();
     showReview(rec);
+  }
+  async function closePosition(price, reason){
+    const ps = P();
+    if(!ps.length) return;
+    await closeById(ps[ps.length-1].id, price, reason);
   }
   $('bClose').onclick=()=>closePosition(null,'закрыл вручную');
 
@@ -661,6 +711,11 @@ select:focus,input:focus{border-color:var(--gold2)}
   async function aiReview(rec){
     const box=$('rAi');
     if(!box) return;
+    const key = rec.id || (rec.sym+'_'+rec.entry+'_'+rec.exit);
+    if(S.aiSeen[key]){                       // повторный разбор той же сделки не запрашиваем заново
+      box.innerHTML = S.aiSeen[key];
+      return;
+    }
     const acc=await roomAccess();
     if(!acc.ok){
       box.innerHTML='<li>'+String(acc.error||'Нужен доступ в приватную комнату')+'</li>'
@@ -674,16 +729,18 @@ select:focus,input:focus{border-color:var(--gold2)}
           pnl:rec.pnl,fee:rec.feeTotal,feeExit:rec.fee,lev:rec.lev,margin:rec.margin,
           stopPct:rec.stopPct||null,takePct:rec.takePct||null,reason:rec.reason})});
       const d=await r.json();
+      let html;
       if(d && d.ok && d.text){
         const nums=(d.numbers||'').split('\n');
         const items=nums.map(t=>'<li>'+t+'</li>').join('');
         const fmt=function(txt){ return String(txt).split(/\n{2,}/).map(p=>'<p>'+p.replace(/\n/g,'<br>')+'</p>').join(''); };
-        let html=items+fmt(d.text);
+        html=items+fmt(d.text);
         if(d.extra) html+='<li>— комментарий ИИ —</li>'+fmt(d.extra);
-        box.innerHTML=html;
       } else {
-        box.innerHTML='<li>'+((d&&d.error)?d.error:'ИИ-разбор недоступен.')+' Числа сделки выше — точный расчёт.</li>';
+        html='<li>'+((d&&d.error)?d.error:'ИИ-разбор недоступен.')+' Числа сделки выше — точный расчёт.</li>';
       }
+      box.innerHTML=html;
+      S.aiSeen[key]=html; save(S);
     }catch(e){
       box.innerHTML='<li>ИИ-разбор недоступен: связь с сервером прервана. Числа сделки выше — точный расчёт.</li>';
     }
@@ -712,10 +769,11 @@ select:focus,input:focus{border-color:var(--gold2)}
   // ---- отправка в бота ----
   function toBot(){
     const l=S.last; if(!l) return;
+    if(l.id && S.sentBot[l.id]){ $('bChat').innerHTML='Разбор этой сделки уже отправлен ✓'; return; }
     const txt='Разбор тренажёра: '+l.side.toUpperCase()+' '+l.sym+' '+l.entry.toFixed(4)+'→'+l.exit.toFixed(4)+
               ' результат '+l.pnl.toFixed(2)+' баллов, плечо '+l.lev+'x';
     if(tg && tg.sendData){
-      try{ tg.sendData(txt); $('bChat').innerHTML='Отправлено в бота ✓'; return; }catch(e){}
+      try{ tg.sendData(txt); if(l.id) S.sentBot[l.id]=Date.now(); save(S); $('bChat').innerHTML='Отправлено в бота ✓'; return; }catch(e){}
     }
     // fallback: deep link
     const v=Math.round(l.pnl); const url='https://t.me/dom_stareishin_ai?start=sim_'+l.sym+'_'+(v<0?'m':'')+Math.abs(v);
@@ -776,7 +834,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   tickTiles();
   setInterval(tickTiles, 15000);
   startChart();
-  if(S.pos){ render(); show('scr-pos'); startPoll(); }
+  if(P().length){ render(); show('scr-pos'); startPoll(); }
   if(!tg){ $('srcNote').textContent='открыто в браузере — Telegram-функции недоступны'; }
 })();
 </script>
