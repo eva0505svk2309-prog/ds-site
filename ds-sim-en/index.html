@@ -263,14 +263,14 @@ select:focus,input:focus{border-color:var(--gold2)}
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   if (tg) { try { tg.ready(); tg.expand(); } catch(e){} }
 
-  const START_BAL = 1000, MAXLEV = 5, FEE = 0.0008;   // [comment]
+  const START_BAL = 1000, MAXLEV = 5, FEE = 0.0008;   // 0.08% of position size — same as Walt
   const SYMS = {BTC:'BTCUSDT',ETH:'ETHUSDT',SOL:'SOLUSDT',XAU:'PAXGUSDT',BNB:'BNBUSDT',
     XRP:'XRPUSDT',DOGE:'DOGEUSDT',TON:'TONUSDT',EURUSD:'FX',
     ZEC:'ZECUSDT',TRUMP:'TRUMPUSDT',WLD:'WLDUSDT',LINK:'LINKUSDT',SUI:'SUIUSDT',
     PENGU:'PENGUUSDT',FIL:'FILUSDT',ARB:'ARBUSDT',NEAR:'NEARUSDT',ADA:'ADAUSDT',
     AVAX:'AVAXUSDT',HBAR:'HBARUSDT'};
 
-  // [comment]
+  // ---- state in localStorage keyed by telegram user id ----
   function uid(){ return (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? String(tg.initDataUnsafe.user.id) : 'anon'; }
   function key(){ return 'ds_sim_v2_'+uid(); }
   function load(){
@@ -307,15 +307,15 @@ select:focus,input:focus{border-color:var(--gold2)}
   const fmt = n => (n<0?'−':'') + Math.abs(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
   const px = n => Number(n).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:4});
 
-  // [comment]
+  // ---- quotes: CORS proxy ----
   async function getPrice(sym){
     const code = SYMS[sym]; if(!code) return null;
-    // [comment]
+    // 1) own proxy with cache (primary source)
     try{
       const r = await fetch('/api/price?sym='+encodeURIComponent(code));
       if(r.ok){ const d = await r.json(); if(d && d.ok && d.price>0) return Number(d.price); }
     }catch(e){}
-    // [comment]
+    // 2) direct sources as a fallback
     const fns = code==='FX' ? [
       ()=>fetch('https://api.coinbase.com/v2/exchange-rates?currency=EUR').then(r=>r.json()).then(d=>1/parseFloat(d.data.rates.USD))
     ] : [
@@ -327,7 +327,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   }
 
 
-  // [comment]
+  // ================= LIVE CHART =================
   const CH = {candles:[], interval:'1m', sym:null, timer:null, tfTimer:null, live:null};
 
   async function getCandles(sym, interval, limit){
@@ -337,7 +337,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       const r = await fetch('/api/chart?sym='+encodeURIComponent(code)+'&interval='+interval+'&limit='+limit);
       if(r.ok){ const d = await r.json(); if(d && d.ok && Array.isArray(d.candles) && d.candles.length) return d.candles; }
     }catch(e){}
-    // [comment]
+    // fallback: straight from Binance (if the proxy is unavailable)
     if(code!=='FX'){
       try{
         const r2 = await fetch('https://data-api.binance.vision/api/v3/klines?symbol='+code+'&interval='+interval+'&limit='+limit);
@@ -347,7 +347,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     return [];
   }
 
-  // [comment]
+  // Levels are set in % from the entry price and converted to a price.
   function stopPrice(side, entry, pct){
     if(pct==null || !isFinite(pct) || pct<=0) return null;
     return side==='long' ? entry*(1-pct/100) : entry*(1+pct/100);
@@ -381,7 +381,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       ctx.fillText('Loading the chart…', W/2, H/2);
       return;
     }
-    // [comment]
+    // price range including entry and liquidation lines
     let hi = -Infinity, lo = Infinity;
     cs.forEach(c=>{ hi=Math.max(hi,c[2]); lo=Math.min(lo,c[3]); });
     const lines = [];
@@ -404,7 +404,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     const slot = (right-left)/n;
     const bw = Math.max(1.5, Math.min(9, slot*0.62));
 
-    // [comment]
+    // grid and price labels
     ctx.strokeStyle='rgba(255,255,255,.06)'; ctx.fillStyle='#8b93a7';
     ctx.font='10px -apple-system,sans-serif'; ctx.textAlign='left';
     for(let i=0;i<=3;i++){
@@ -413,7 +413,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       ctx.fillText(px(p), right+4, y+3);
     }
 
-    // [comment]
+    // candles
     cs.forEach((c,i)=>{
       const x = left + slot*i + slot/2;
       const open=c[1], close=c[4], high=c[2], low=c[3];
@@ -426,7 +426,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       ctx.fillRect(x-bw/2, top2, bw, h);
     });
 
-    // [comment]
+    // current price: pulsing dot and a dashed line
     const last = cs[cs.length-1];
     const livePrice = (CH.live!=null) ? CH.live : last[4];
     const yl = yOf(livePrice);
@@ -437,7 +437,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     ctx.beginPath(); ctx.arc(left+slot*(n-1)+slot/2, yl, 7, 0, Math.PI*2);
     ctx.globalAlpha=.28; ctx.fill(); ctx.globalAlpha=1;
 
-    // [comment]
+    // level lines
     function levelLine(v, color, label){
       if(typeof v!=='number'||!isFinite(v)) return;
       const y=yOf(v); if(y<top-2||y>bot+2) return;
@@ -454,7 +454,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       levelLine(p.entry, p.side==='long'?'#00d17e':'#ff4d5e', 'entry '+px(p.entry));
     });
 
-    // [comment]
+    // header: ticker and change
     const first = cs[0][4], chg = (livePrice-first)/first*100;
     $('cSym').textContent = CH.sym || $('sym').value;
     const el = $('cChg');
@@ -496,7 +496,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     };
   });
 
-  // [comment]
+  // ---- screens ----
   function show(id){
     ['scr-pick','scr-pos','scr-rev'].forEach(x=>$(x).classList.add('hide'));
     $(id).classList.remove('hide');
@@ -545,7 +545,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     if(list) list.innerHTML = rows.join('');
   }
 
-  // [comment]
+  // ---- pick ----
   function buildLevs(){
     const box=$('levs'); box.innerHTML='';
     [1,2,3,5].forEach(l=>{
@@ -563,7 +563,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   $('takeIn').addEventListener('input', dealPreview);
   $('sym').addEventListener('change', ()=>{ CH.live=null; loadChart(); dealPreview(); });
 
-  // [comment]
+  // ---- opening a position ----
   function warnLev(){
     const w=$('levWarn');
     if(lev>3){
@@ -629,7 +629,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     if(b){ const id=b.getAttribute('data-close'); closeById(id,null); }
   });
 
-  // [comment]
+  // ---- price polling ----
   function startPoll(){
     if(timer) clearInterval(timer);
     timer=setInterval(async()=>{
@@ -652,7 +652,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     }, 3000);
   }
 
-  // [comment]
+  // ---- close and review ----
   async function closeById(id, price, reason){
     const ps = P();
     const idx = ps.findIndex(x=>x.id===id);
@@ -709,7 +709,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     return out;
   }
 
-// [comment]
+// ---- AI review: the server computes the numbers, the model explains them ----
   async function aiReview(rec){
     const box=$('rAi');
     if(!box) return;
@@ -768,7 +768,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     return 'The profit is locked. Check whether it would repeat across a series: same entry, same size, same stop. If yes — it is a system; if no — it was luck.';
   }
 
-  // [comment]
+  // ---- send to the bot ----
   function toBot(){
     const l=S.last; if(!l) return;
     if(l.id && S.sentBot[l.id]){ $('bChat').innerHTML='This trade review was already sent ✓'; return; }
