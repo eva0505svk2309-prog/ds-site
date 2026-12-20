@@ -207,22 +207,18 @@ select:focus,input:focus{border-color:var(--gold2)}
     </div>
   </div>
 
-  <!-- SCREEN 2: POSITION -->
+  <!-- SCREEN 2: POSITIONS -->
   <div id="scr-pos" class="hide">
     <div class="card">
       <div class="bal" style="margin-bottom:10px">
-        <span id="posTitle">Position</span>
+        <span id="posTitle">Positions</span>
         <b id="pnl">0</b>
       </div>
-      <div class="kv"><span>Entry</span><b id="pEntry">—</b></div>
-      <div class="kv"><span>Current price</span><b id="pCur">—</b></div>
-      <div class="kv"><span>Position size</span><b id="pSize">—</b></div>
-      <div class="kv"><span>Margin / leverage</span><b id="pM">—</b></div>
-      <div class="kv"><span>Liquidation</span><b id="pLiq">—</b></div>
-      <div class="kv"><span>Stop-loss</span><b id="pStop">—</b></div>
-      <div class="kv"><span>Take-profit</span><b id="pTake">—</b></div>
+      <div class="kv"><span>Open positions</span><b id="pCount">0</b></div>
       <div class="kv"><span>Balance</span><b id="pBal">—</b></div>
-      <button class="btn ghost" id="bClose">Close position and get the review</button>
+      <div id="pList" style="margin-top:10px"></div>
+      <button class="btn ghost" id="bClose">Close the last position and get the review</button>
+      <button class="btn ghost" id="bBack" style="margin-top:8px">Back to instrument</button>
     </div>
   </div>
 
@@ -267,21 +263,32 @@ select:focus,input:focus{border-color:var(--gold2)}
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   if (tg) { try { tg.ready(); tg.expand(); } catch(e){} }
 
-  const START_BAL = 1000, MAXLEV = 5, FEE = 0.0008;   // 0,08% от размера позиции — как в Walt
+  const START_BAL = 1000, MAXLEV = 5, FEE = 0.0008;   // [comment]
   const SYMS = {BTC:'BTCUSDT',ETH:'ETHUSDT',SOL:'SOLUSDT',XAU:'PAXGUSDT',BNB:'BNBUSDT',
     XRP:'XRPUSDT',DOGE:'DOGEUSDT',TON:'TONUSDT',EURUSD:'FX',
     ZEC:'ZECUSDT',TRUMP:'TRUMPUSDT',WLD:'WLDUSDT',LINK:'LINKUSDT',SUI:'SUIUSDT',
     PENGU:'PENGUUSDT',FIL:'FILUSDT',ARB:'ARBUSDT',NEAR:'NEARUSDT',ADA:'ADAUSDT',
     AVAX:'AVAXUSDT',HBAR:'HBARUSDT'};
 
-  // ---- состояние в localStorage по telegram user id ----
+  // [comment]
   function uid(){ return (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? String(tg.initDataUnsafe.user.id) : 'anon'; }
   function key(){ return 'ds_sim_v2_'+uid(); }
   function load(){
-    try{ const s=JSON.parse(localStorage.getItem(key())||'null'); if(s) return s; }catch(e){}
-    return {balance:START_BAL, pos:null, history:[], uid:uid()};
+    try{ const s=JSON.parse(localStorage.getItem(key())||'null'); if(s){ if(!Array.isArray(s.positions)) s.positions = s.pos?[s.pos]:[]; if(!s.aiSeen) s.aiSeen={}; if(!s.sentBot) s.sentBot={}; return s; } }catch(e){}
+    return {balance:START_BAL, pos:null, positions:[], history:[], aiSeen:{}, sentBot:{}, uid:uid()};
   }
   function save(s){ try{ localStorage.setItem(key(), JSON.stringify(s)); }catch(e){} }
+
+  function P(){ if(!Array.isArray(S.positions)) S.positions = S.pos?[S.pos]:[]; return S.positions; }
+  // ---- Telegram back button ----
+  function backBtn(off){
+    try{
+      if(!tg || !tg.BackButton) return;
+      if(off){ tg.BackButton.hide(); return; }
+      tg.BackButton.onClick(()=>{ show('scr-pick'); render(); });
+      tg.BackButton.show();
+    }catch(e){}
+  }
 
 
   // ---- Room access check on the server ----
@@ -300,15 +307,15 @@ select:focus,input:focus{border-color:var(--gold2)}
   const fmt = n => (n<0?'−':'') + Math.abs(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
   const px = n => Number(n).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:4});
 
-  // ---- котировки: CORS-прокси ----
+  // [comment]
   async function getPrice(sym){
     const code = SYMS[sym]; if(!code) return null;
-    // 1) собственный прокси с кэшем (основной источник)
+    // [comment]
     try{
       const r = await fetch('/api/price?sym='+encodeURIComponent(code));
       if(r.ok){ const d = await r.json(); if(d && d.ok && d.price>0) return Number(d.price); }
     }catch(e){}
-    // 2) прямые источники как резерв
+    // [comment]
     const fns = code==='FX' ? [
       ()=>fetch('https://api.coinbase.com/v2/exchange-rates?currency=EUR').then(r=>r.json()).then(d=>1/parseFloat(d.data.rates.USD))
     ] : [
@@ -320,7 +327,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   }
 
 
-  // ================= ГРАФИК В РЕАЛЬНОМ ВРЕМЕНИ =================
+  // [comment]
   const CH = {candles:[], interval:'1m', sym:null, timer:null, tfTimer:null, live:null};
 
   async function getCandles(sym, interval, limit){
@@ -330,7 +337,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       const r = await fetch('/api/chart?sym='+encodeURIComponent(code)+'&interval='+interval+'&limit='+limit);
       if(r.ok){ const d = await r.json(); if(d && d.ok && Array.isArray(d.candles) && d.candles.length) return d.candles; }
     }catch(e){}
-    // резерв: напрямую с Binance (если прокси недоступен)
+    // [comment]
     if(code!=='FX'){
       try{
         const r2 = await fetch('https://data-api.binance.vision/api/v3/klines?symbol='+code+'&interval='+interval+'&limit='+limit);
@@ -340,7 +347,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     return [];
   }
 
-  // Уровни задаются в процентах от цены входа и пересчитываются в цену.
+  // [comment]
   function stopPrice(side, entry, pct){
     if(pct==null || !isFinite(pct) || pct<=0) return null;
     return side==='long' ? entry*(1-pct/100) : entry*(1+pct/100);
@@ -374,18 +381,19 @@ select:focus,input:focus{border-color:var(--gold2)}
       ctx.fillText('Loading the chart…', W/2, H/2);
       return;
     }
-    // диапазон цены с учётом линий входа/ликвидации
+    // [comment]
     let hi = -Infinity, lo = Infinity;
     cs.forEach(c=>{ hi=Math.max(hi,c[2]); lo=Math.min(lo,c[3]); });
     const lines = [];
     const curSym = $('sym').value;
-    // уровни позиции рисуем только по её символу: иначе график другого актива ломает шкалу
-    if(S.pos && S.pos.sym === curSym){
-      lines.push(S.pos.entry);
-      if(S.pos.liq) lines.push(S.pos.liq);
-      if(S.pos.stop) lines.push(S.pos.stop);
-      if(S.pos.take) lines.push(S.pos.take);
-    }
+    // draw position levels only for their own symbol: otherwise the chart scale of another asset breaks
+    const ps = P().filter(p=>p.sym===curSym);
+    ps.forEach(function(p){
+      lines.push(p.entry);
+      if(p.liq) lines.push(p.liq);
+      if(p.stop) lines.push(p.stop);
+      if(p.take) lines.push(p.take);
+    });
     lines.forEach(v=>{ if(typeof v==='number'&&isFinite(v)&&v>0){ hi=Math.max(hi,v); lo=Math.min(lo,v); } });
     if(!(hi>lo)){ hi=hi*1.001||1; lo=lo*0.999||0.5; }
     const pad = (hi-lo)*0.08 || hi*0.01 || 1;
@@ -396,7 +404,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     const slot = (right-left)/n;
     const bw = Math.max(1.5, Math.min(9, slot*0.62));
 
-    // сетка + подписи цены
+    // [comment]
     ctx.strokeStyle='rgba(255,255,255,.06)'; ctx.fillStyle='#8b93a7';
     ctx.font='10px -apple-system,sans-serif'; ctx.textAlign='left';
     for(let i=0;i<=3;i++){
@@ -405,7 +413,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       ctx.fillText(px(p), right+4, y+3);
     }
 
-    // свечи
+    // [comment]
     cs.forEach((c,i)=>{
       const x = left + slot*i + slot/2;
       const open=c[1], close=c[4], high=c[2], low=c[3];
@@ -418,7 +426,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       ctx.fillRect(x-bw/2, top2, bw, h);
     });
 
-    // текущая цена: пульсирующая точка + линия
+    // [comment]
     const last = cs[cs.length-1];
     const livePrice = (CH.live!=null) ? CH.live : last[4];
     const yl = yOf(livePrice);
@@ -429,7 +437,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     ctx.beginPath(); ctx.arc(left+slot*(n-1)+slot/2, yl, 7, 0, Math.PI*2);
     ctx.globalAlpha=.28; ctx.fill(); ctx.globalAlpha=1;
 
-    // линии уровней
+    // [comment]
     function levelLine(v, color, label){
       if(typeof v!=='number'||!isFinite(v)) return;
       const y=yOf(v); if(y<top-2||y>bot+2) return;
@@ -439,14 +447,14 @@ select:focus,input:focus{border-color:var(--gold2)}
       ctx.fillStyle=color; ctx.font='9px -apple-system,sans-serif'; ctx.textAlign='right';
       ctx.fillText(label, right-2, y-3);
     }
-    if(S.pos && S.pos.sym === ($('sym').value)){
-      if(S.pos.liq) levelLine(S.pos.liq, '#8b93a7', 'liq. '+px(S.pos.liq));
-      if(S.pos.stop) levelLine(S.pos.stop, '#ff4d5e', 'stop '+px(S.pos.stop));
-      if(S.pos.take) levelLine(S.pos.take, '#00d17e', 'target '+px(S.pos.take));
-      levelLine(S.pos.entry, S.pos.side==='long'?'#00d17e':'#ff4d5e', 'entry '+px(S.pos.entry));
-    }
+    P().filter(p=>p.sym===($('sym').value)).forEach(function(p){
+      if(p.liq) levelLine(p.liq, '#8b93a7', 'liq. '+px(p.liq));
+      if(p.stop) levelLine(p.stop, '#ff4d5e', 'stop '+px(p.stop));
+      if(p.take) levelLine(p.take, '#00d17e', 'target '+px(p.take));
+      levelLine(p.entry, p.side==='long'?'#00d17e':'#ff4d5e', 'entry '+px(p.entry));
+    });
 
-    // шапка: тикер и изменение
+    // [comment]
     const first = cs[0][4], chg = (livePrice-first)/first*100;
     $('cSym').textContent = CH.sym || $('sym').value;
     const el = $('cChg');
@@ -488,35 +496,56 @@ select:focus,input:focus{border-color:var(--gold2)}
     };
   });
 
-  // ---- экраны ----
+  // [comment]
   function show(id){
     ['scr-pick','scr-pos','scr-rev'].forEach(x=>$(x).classList.add('hide'));
     $(id).classList.remove('hide');
     window.scrollTo(0,0);
+    try{ backBtn(id==='scr-pick'); }catch(e){}
   }
   function render(){
+    const ps = P();
     $('bal').textContent = Math.round(S.balance).toLocaleString('ru-RU');
-    if(S.pos){
-      const p=S.pos;
-      $('posTitle').textContent = (p.side==='long'?'LONG ':'SHORT ')+p.sym;
+    const list = $('pList');
+    if(!ps.length){
+      $('posTitle').textContent = 'Positions';
+      $('pnl').textContent = '0';
+      $('pnl').className = 'pnl';
+      $('pCount').textContent = '0';
+      $('pBal').textContent = Math.round(S.balance).toLocaleString('ru-RU')+' points';
+      if(list) list.innerHTML = '<div class="rev">No open positions. Pick an instrument and open a trade.</div>';
+      return;
+    }
+    let total = 0;
+    const rows = ps.map(function(p){
       const v = p.cur!=null ? p.cur : p.entry;
       const pnl = (v-p.entry)*p.size*(p.side==='long'?1:-1);
-      const el=$('pnl');
-      el.textContent = (pnl>=0?'+':'−')+Math.abs(pnl).toLocaleString('ru-RU',{maximumFractionDigits:2})+' points';
-      el.className = 'pnl '+(pnl>=0?'up':'down');
-      $('pEntry').textContent = px(p.entry);
-      $('pCur').textContent  = px(v);
-      $('pSize').textContent = px(p.size);
-      $('pM').textContent    = p.margin.toLocaleString('ru-RU')+' / '+p.lev+'x';
-      if(p.liq) $('pLiq').textContent = px(p.liq)+' ('+(((p.liq-p.entry)/p.entry)*100).toFixed(1)+'%)';
-      else $('pLiq').textContent='—';
-      $('pStop').textContent = p.stop? ('-'+(p.stopPct!=null?p.stopPct:'?')+'% · '+px(p.stop)) : 'not set';
-      $('pTake').textContent = p.take? ('+'+(p.takePct!=null?p.takePct:'?')+'% · '+px(p.take)) : 'not set';
-      $('pBal').textContent = Math.round(S.balance).toLocaleString('ru-RU')+' points';
-    }
+      total += pnl;
+      const stopTxt = p.stop? ('-'+(p.stopPct!=null?p.stopPct:'?')+'% · '+px(p.stop)) : 'not set';
+      const takeTxt = p.take? ('+'+(p.takePct!=null?p.takePct:'?')+'% · '+px(p.take)) : 'not set';
+      const liqTxt = p.liq? (px(p.liq)+' ('+(((p.liq-p.entry)/p.entry)*100).toFixed(1)+'%)') : '—';
+      return '<div class="card" style="background:var(--bg2);margin:8px 0">' +
+        '<div class="bal" style="margin-bottom:8px"><span>'+(p.side==='long'?'LONG ':'SHORT ')+p.sym+'</span>' +
+        '<b class="'+(pnl>=0?'up':'down')+'">'+(pnl>=0?'+':'-')+Math.abs(pnl).toLocaleString('ru-RU',{maximumFractionDigits:2})+' points</b></div>' +
+        '<div class="kv"><span>Entry</span><b>'+px(p.entry)+'</b></div>' +
+        '<div class="kv"><span>Current price</span><b>'+px(v)+'</b></div>' +
+        '<div class="kv"><span>Position size</span><b>'+px(p.size)+'</b></div>' +
+        '<div class="kv"><span>Margin / leverage</span><b>'+p.margin.toLocaleString('ru-RU')+' / '+p.lev+'x</b></div>' +
+        '<div class="kv"><span>Liquidation</span><b>'+liqTxt+'</b></div>' +
+        '<div class="kv"><span>Stop-loss</span><b>'+stopTxt+'</b></div>' +
+        '<div class="kv"><span>Take-profit</span><b>'+takeTxt+'</b></div>' +
+        '<button class="btn ghost" data-close="'+p.id+'" style="margin-top:10px">Close and get the review</button></div>';
+    });
+    $('posTitle').textContent = ps.length===1 ? 'Position' : 'Positions';
+    const el = $('pnl');
+    el.textContent = (total>=0?'+':'-')+Math.abs(total).toLocaleString('ru-RU',{maximumFractionDigits:2})+' points';
+    el.className = 'pnl '+(total>=0?'up':'down');
+    $('pCount').textContent = String(ps.length);
+    $('pBal').textContent = Math.round(S.balance).toLocaleString('ru-RU')+' points';
+    if(list) list.innerHTML = rows.join('');
   }
 
-  // ---- выбор ----
+  // [comment]
   function buildLevs(){
     const box=$('levs'); box.innerHTML='';
     [1,2,3,5].forEach(l=>{
@@ -534,7 +563,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   $('takeIn').addEventListener('input', dealPreview);
   $('sym').addEventListener('change', ()=>{ CH.live=null; loadChart(); dealPreview(); });
 
-  // ---- открытие позиции ----
+  // [comment]
   function warnLev(){
     const w=$('levWarn');
     if(lev>3){
@@ -575,7 +604,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     $('bLong').disabled=$('bShort').disabled=false;
     $('bLong').textContent='Long'; $('bShort').textContent='Short';
     if(!entry){ alert('Could not get a quote. Try another instrument.'); return; }
-    if(S.pos){ alert('Position already open. Close it first.'); return; }
+    if(P().length>=4){ alert('A maximum of 4 positions is open. Close one before opening a new one.'); return; }
     if(margin>S.balance){ alert('Not enough points: available '+Math.round(S.balance)); return; }
     const size = margin*lev/entry;
     const stopPct = pctVal('stopIn');
@@ -583,9 +612,10 @@ select:focus,input:focus{border-color:var(--gold2)}
     const stop = stopPrice(side, entry, stopPct);
     const take = takePrice(side, entry, takePct);
 
-    S.pos = {sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry,
-             opened:Date.now(), stop:stop, take:take, stopPct:stopPct, takePct:takePct, liq:liqPrice(side, entry, lev)};
-    // Маржа и комиссия за вход списываются с баланса сразу, как в Walt.
+    S.positions = P();
+    S.positions.push({id: Date.now()+'-'+Math.random().toString(36).slice(2,7), sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry,
+             opened:Date.now(), stop:stop, take:take, stopPct:stopPct, takePct:takePct, liq:liqPrice(side, entry, lev)});
+    // Margin and the entry fee leave the balance right away, as in Walt.
     S.balance -= margin + size*entry*FEE;
     save(S); render(); show('scr-pos'); startPoll(); drawChart();
   }
@@ -593,44 +623,61 @@ select:focus,input:focus{border-color:var(--gold2)}
   $('bShort').onclick=()=>open('short');
   $('bInfo').onclick=()=>$('info').classList.toggle('hide');
   $('bAgain').onclick=()=>{ show('scr-pick'); render(); };
+  $('bBack').onclick=()=>{ show('scr-pick'); render(); };
+  document.addEventListener('click', function(ev){
+    const b = ev.target && ev.target.closest ? ev.target.closest('[data-close]') : null;
+    if(b){ const id=b.getAttribute('data-close'); closeById(id,null); }
+  });
 
-  // ---- опрос цены ----
+  // [comment]
   function startPoll(){
     if(timer) clearInterval(timer);
     timer=setInterval(async()=>{
-      if(!S.pos) { clearInterval(timer); timer=null; return; }
-      const v=await getPrice(S.pos.sym);
-      if(v){
-        S.pos.cur=v; save(S); render(); drawChart();
-        // авто-закрытие по стоп-лоссу и тейк-профиту — как в Walt
-        const p=S.pos;
-        if(p.stop && ((p.side==='long'&&v<=p.stop)||(p.side==='short'&&v>=p.stop))){
-          closePosition(v,'stop'); return;
-        }
-        if(p.take && ((p.side==='long'&&v>=p.take)||(p.side==='short'&&v<=p.take))){
-          closePosition(v,'target'); return;
+      const ps = P();
+      if(!ps.length){ clearInterval(timer); timer=null; return; }
+      for(const p of ps){
+        const v = await getPrice(p.sym);
+        if(v){
+          p.cur=v;
+          // auto-close on stop-loss and take-profit — as in Walt
+          if(p.stop && ((p.side==='long'&&v<=p.stop)||(p.side==='short'&&v>=p.stop))){
+            save(S); await closeById(p.id, v, 'stop'); return;
+          }
+          if(p.take && ((p.side==='long'&&v>=p.take)||(p.side==='short'&&v<=p.take))){
+            save(S); await closeById(p.id, v, 'target'); return;
+          }
         }
       }
+      save(S); render(); drawChart();
     }, 3000);
   }
 
-  // ---- закрытие + разбор ----
-  async function closePosition(price, reason){
-    const p=S.pos; if(!p) return;
+  // [comment]
+  async function closeById(id, price, reason){
+    const ps = P();
+    const idx = ps.findIndex(x=>x.id===id);
+    if(idx<0) return;
+    const p = ps[idx];
     const cur = price || (await getPrice(p.sym)) || p.cur || p.entry;
     const pnl=(cur-p.entry)*p.size*(p.side==='long'?1:-1);
-    const fee=p.size*cur*FEE;                  // комиссия за выход: 0,08% от номинала (size × цена)
+    const fee=p.size*cur*FEE;                  // exit fee: 0.08% of notional (size × price)
     S.balance += p.margin + pnl - fee;
     const feeIn = p.size*p.entry*FEE;
     const rec={sym:p.sym,side:p.side,entry:p.entry,exit:cur,pnl:Math.round(pnl*100)/100,
                fee:Math.round(fee*100)/100, feeTotal:Math.round((fee+feeIn)*100)/100, lev:p.lev,margin:p.margin,
                stop:p.stop||null, take:p.take||null, stopPct:p.stopPct||null, takePct:p.takePct||null, liq:p.liq||null,
-               reason: reason || 'closed manually', closed:new Date().toISOString()};
+               id:p.id, reason: reason || 'closed manually', closed:new Date().toISOString()};
+    S.positions = ps; S.positions.splice(idx,1);
     S.history.push(rec);
-    S.last=rec; S.pos=null; save(S);
-    if(timer){clearInterval(timer); timer=null;}
-    drawChart();
+    S.last=rec; save(S);
+    if(!P().length && timer){clearInterval(timer); timer=null;}
+    render(); drawChart();
     showReview(rec);
+  }
+  async function closePosition(price, reason){
+    const ps = P();
+    if(!ps.length) return;
+    await closeById(ps[ps.length-1].id, price, reason);
   }
   $('bClose').onclick=()=>closePosition(null,'closed manually');
 
@@ -662,10 +709,15 @@ select:focus,input:focus{border-color:var(--gold2)}
     return out;
   }
 
-// ---- ИИ-разбор: цифры считает сервер, текст объясняет модель ----
+// [comment]
   async function aiReview(rec){
     const box=$('rAi');
     if(!box) return;
+    const key = rec.id || (rec.sym+'_'+rec.entry+'_'+rec.exit);
+    if(S.aiSeen[key]){                       // we do not request the same trade review twice
+      box.innerHTML = S.aiSeen[key];
+      return;
+    }
     const acc=await roomAccess();
     if(!acc.ok){
       box.innerHTML='<li>'+String(acc.error||'Private room access required')+'</li>'
@@ -679,16 +731,18 @@ select:focus,input:focus{border-color:var(--gold2)}
           pnl:rec.pnl,fee:rec.feeTotal,feeExit:rec.fee,lev:rec.lev,margin:rec.margin,
           stopPct:rec.stopPct||null,takePct:rec.takePct||null,reason:rec.reason})});
       const d=await r.json();
+      let html;
       if(d && d.ok && d.text){
         const nums=(d.numbers||'').split('\n');
         const items=nums.map(t=>'<li>'+t+'</li>').join('');
         const fmt=function(txt){ return String(txt).split(/\n{2,}/).map(p=>'<p>'+p.replace(/\n/g,'<br>')+'</p>').join(''); };
-        let html=items+fmt(d.text);
+        html=items+fmt(d.text);
         if(d.extra) html+='<li>— AI note —</li>'+fmt(d.extra);
-        box.innerHTML=html;
       } else {
-        box.innerHTML='<li>'+((d&&d.error)?d.error:'AI review is unavailable.')+' The trade figures above are an exact calculation.</li>';
+        html='<li>'+((d&&d.error)?d.error:'AI review is unavailable.')+' The trade figures above are an exact calculation.</li>';
       }
+      box.innerHTML=html;
+      S.aiSeen[key]=html; save(S);
     }catch(e){
       box.innerHTML='<li>AI review is unavailable: the server connection dropped. The trade figures above are an exact calculation.</li>';
     }
@@ -714,13 +768,14 @@ select:focus,input:focus{border-color:var(--gold2)}
     return 'The profit is locked. Check whether it would repeat across a series: same entry, same size, same stop. If yes — it is a system; if no — it was luck.';
   }
 
-  // ---- отправка в бота ----
+  // [comment]
   function toBot(){
     const l=S.last; if(!l) return;
+    if(l.id && S.sentBot[l.id]){ $('bChat').innerHTML='This trade review was already sent ✓'; return; }
     const txt='Simulator review: '+l.side.toUpperCase()+' '+l.sym+' '+l.entry.toFixed(4)+'→'+l.exit.toFixed(4)+
               ' result '+l.pnl.toFixed(2)+' points, leverage '+l.lev+'x';
     if(tg && tg.sendData){
-      try{ tg.sendData(txt); $('bChat').innerHTML='Sent to the bot ✓'; return; }catch(e){}
+      try{ tg.sendData(txt); if(l.id) S.sentBot[l.id]=Date.now(); save(S); $('bChat').innerHTML='Sent to the bot ✓'; return; }catch(e){}
     }
     // fallback: deep link
     const v=Math.round(l.pnl); const url='https://t.me/dom_stareishin_ai?start=sim_'+l.sym+'_'+(v<0?'m':'')+Math.abs(v);
@@ -781,7 +836,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   tickTiles();
   setInterval(tickTiles, 15000);
   startChart();
-  if(S.pos){ render(); show('scr-pos'); startPoll(); }
+  if(P().length){ render(); show('scr-pos'); startPoll(); }
   if(!tg){ $('srcNote').textContent='opened in a browser — Telegram features are unavailable'; }
 })();
 
