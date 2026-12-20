@@ -55,6 +55,9 @@ const SYMBOL_MAP = {
   "EURUSD": "EURUSDT",
   "EUR": "EURUSDT"
 };
+// Пары, у которых котировки на Binance устарели (TONUSDT отдаёт данные только
+// до 30.06.2026) — для них берём Yahoo Finance.
+const YAHOO_FIRST = { "TON": "GRAM-USD", "GRAM": "GRAM-USD" };
 const FX_PAIRS = ["EURUSD", "EURUSDT", "EUR"];
 
 function binSymbol(sym) {
@@ -85,7 +88,10 @@ const YAHOO_MAP = {
 };
 function yahooSymbol(sym) {
   const s = String(sym || "").toUpperCase();
-  return YAHOO_MAP[s] || null;
+  if (YAHOO_MAP[s]) return YAHOO_MAP[s];
+  // уже готовый тикер Yahoo (например, GRAM-USD, PUMP-USD)
+  if (/[-\.]/.test(s) && /^[A-Z0-9\.\-]+$/.test(s)) return s;
+  return null;
 }
 async function yahooChart(sym, interval, limit) {
   const y = yahooSymbol(sym);
@@ -191,6 +197,14 @@ async function getCandles(sym, limit, interval) {
   const now = Date.now();
   if (chartCache[key] && now - chartCache[key].t < CHART_TTL) return chartCache[key].v;
   let out = [];
+  const yFirst = YAHOO_FIRST[String(sym || "").toUpperCase()];
+  if (yFirst) {
+    const y = await yahooChart(yFirst, interval, limit);
+    if (y && y.length) {
+      chartCache[key] = { t: now, v: y };
+      return y;
+    }
+  }
   try {
     const url = "https://data-api.binance.vision/api/v3/klines?symbol=" + code +
       "&interval=" + interval + "&limit=" + limit;
