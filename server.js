@@ -70,6 +70,64 @@ function isFx(code) {
   return FX_PAIRS.indexOf(String(code || "").toUpperCase()) >= 0;
 }
 
+
+// ---- Yahoo Finance: тикеры, которых нет на Binance (US100, SPY, NVDA, ANT, ALGO...) ----
+const YAHOO_MAP = {
+  "US100": "^GSPC", "SPY": "SPY", "NVDA": "NVDA", "ANT": "ANT", "ALGO": "ALGO",
+  "TRUMP": "TRUMP", "DOGE": "DOGE", "WTI": "CL=F", "BRENTOIL": "BZ=F",
+  "NATGAS": "NG=F", "XAG": "SI=F", "XAU": "GC=F", "PAXG": "GC=F",
+  "EURUSD": "EURUSD=X", "USDJPY": "JPY=X", "GBPUSD": "GBPUSD=X",
+  "XPT": "PL=F", "XPD": "PA=F", "US10Y": "^TNX", "USELESS": "USELESS",
+  "PUMP": "PUMP-USD", "ZEC": "ZEC-USD", "WLD": "WLD-USD", "LINK": "LINK-USD",
+  "PENGU": "PENGU-USD", "SUI": "SUI-USD", "FIL": "FIL-USD", "ARB": "ARB-USD",
+  "MSTR": "MSTR", "COIN": "COIN", "HOOD": "HOOD", "PLTR": "PLTR", "AMD": "AMD"
+};
+function yahooSymbol(sym) {
+  const s = String(sym || "").toUpperCase();
+  return YAHOO_MAP[s] || null;
+}
+async function yahooChart(sym, interval, limit) {
+  const y = yahooSymbol(sym);
+  if (!y) return null;
+  const iv = interval || "1h";
+  const url = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(y) +
+    "?interval=" + iv + "&range=" + (iv === "1d" ? "1mo" : "5d");
+  try {
+    const d = await fetchJson(url);
+    const r = d && d.chart && d.chart.result && d.chart.result[0];
+    if (!r || !r.timestamp) return null;
+    const q = r.indicators && r.indicators.quote && r.indicators.quote[0];
+    if (!q || !q.close) return null;
+    const out = [];
+    for (let i = 0; i < r.timestamp.length; i++) {
+      const c = q.close[i];
+      if (!c) continue;
+      out.push([r.timestamp[i], q.open[i] || c, q.high[i] || c, q.low[i] || c, c]);
+    }
+    return out.length ? out.slice(-limit) : null;
+  } catch (e) { return null; }
+}
+async function yahooQuote(sym) {
+  const y = yahooSymbol(sym);
+  if (!y) return null;
+  try {
+    const d = await fetchJson("https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(y) + "?interval=1d&range=5d");
+    const r = d && d.chart && d.chart.result && d.chart.result[0];
+    if (!r) return null;
+    const meta = r.meta || {};
+    const p = parseFloat(meta.regularMarketPrice);
+    if (!(p > 0)) return null;
+    const prev = parseFloat(meta.chartPreviousClose || meta.previousClose);
+    let chg = 0;
+    if (isFinite(prev) && prev > 0) chg = (p - prev) / prev * 100;
+    else {
+      const cl = r.indicators && r.indicators.quote && r.indicators.quote[0] && r.indicators.quote[0].close;
+      if (cl && cl.length > 1 && cl[0]) chg = (p - cl[0]) / cl[0] * 100;
+    }
+    return { price: p, chg: chg };
+  } catch (e) { return null; }
+}
+
 async function getPrice(sym) {
   const raw = String(sym || "").toUpperCase();
   if (!raw) return null;
@@ -82,6 +140,10 @@ async function getPrice(sym) {
     const p = parseFloat(d.price);
     if (p > 0) v = p;
   } catch (e) { v = null; }
+  if (!v) {
+    const q = await yahooQuote(raw);
+    if (q) v = q.price;
+  }
   if (v) priceCache[code] = { t: now, v: v };
   return v;
 }
@@ -101,6 +163,8 @@ async function getTicker24(sym) {
     const ch = parseFloat(d.priceChangePercent);
     if (p > 0 && isFinite(ch)) return { price: p, chg: ch };
   } catch (e) {}
+  const q = await yahooQuote(sym);
+  if (q) return q;
   return null;
 }
 
@@ -132,6 +196,10 @@ async function getCandles(sym, limit, interval) {
       });
     }
   } catch (e) { out = []; }
+  if (!out.length) {
+    const y = await yahooChart(sym, interval, limit);
+    if (y) out = y;
+  }
   if (out.length) chartCache[key] = { t: now, v: out };
   return out;
 }
