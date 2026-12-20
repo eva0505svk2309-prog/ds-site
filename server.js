@@ -73,7 +73,8 @@ function isFx(code) {
 
 // ---- Yahoo Finance: тикеры, которых нет на Binance (US100, SPY, NVDA, ANT, ALGO...) ----
 const YAHOO_MAP = {
-  "US100": "^GSPC", "SPY": "SPY", "NVDA": "NVDA", "ANT": "ANT", "ALGO": "ALGO",
+  "US100": "^GSPC", "SPY": "SPY", "NVDA": "NVDA", "ANT": "ANT", // ref only, не котировка Walt
+  "ALGO": "ALGO",
   "TRUMP": "TRUMP", "DOGE": "DOGE", "WTI": "CL=F", "BRENTOIL": "BZ=F",
   "NATGAS": "NG=F", "XAG": "SI=F", "XAU": "GC=F", "PAXG": "GC=F",
   "EURUSD": "EURUSD=X", "USDJPY": "JPY=X", "GBPUSD": "GBPUSD=X",
@@ -117,12 +118,16 @@ async function yahooQuote(sym) {
     const meta = r.meta || {};
     const p = parseFloat(meta.regularMarketPrice);
     if (!(p > 0)) return null;
-    const prev = parseFloat(meta.chartPreviousClose || meta.previousClose);
+    // изменение за 24ч: последняя закрытая дневная свеча против предыдущей
     let chg = 0;
-    if (isFinite(prev) && prev > 0) chg = (p - prev) / prev * 100;
-    else {
-      const cl = r.indicators && r.indicators.quote && r.indicators.quote[0] && r.indicators.quote[0].close;
-      if (cl && cl.length > 1 && cl[0]) chg = (p - cl[0]) / cl[0] * 100;
+    const cl = r.indicators && r.indicators.quote && r.indicators.quote[0] && r.indicators.quote[0].close;
+    const closes = (cl || []).filter(function (x) { return typeof x === "number" && x > 0; });
+    if (closes.length >= 2) {
+      const prev = closes[closes.length - 2];
+      if (prev > 0) chg = (p - prev) / prev * 100;
+    } else {
+      const prev = parseFloat(meta.previousClose);
+      if (isFinite(prev) && prev > 0) chg = (p - prev) / prev * 100;
     }
     return { price: p, chg: chg };
   } catch (e) { return null; }
