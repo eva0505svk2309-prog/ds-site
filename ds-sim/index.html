@@ -263,11 +263,11 @@ select:focus,input:focus{border-color:var(--gold2)}
   if (tg) { try { tg.ready(); tg.expand(); } catch(e){} }
 
   const START_BAL = 1000, MAXLEV = 5, FEE = 0.0008;   // 0,08% от размера позиции — как в Walt
-  const SYMS = {BTC:'BTCUSDT',ETH:'ETHUSDT',SOL:'SOLUSDT',XAU:'PAXGUSDT',BNB:'BNBUSDT',
-    XRP:'XRPUSDT',DOGE:'DOGEUSDT',TON:'TONUSDT',EURUSD:'FX',
-    ZEC:'ZECUSDT',TRUMP:'TRUMPUSDT',WLD:'WLDUSDT',LINK:'LINKUSDT',SUI:'SUIUSDT',
-    PENGU:'PENGUUSDT',FIL:'FILUSDT',ARB:'ARBUSDT',NEAR:'NEARUSDT',ADA:'ADAUSDT',
-    AVAX:'AVAXUSDT',HBAR:'HBARUSDT'};
+  const SYMS = {BTC:'BTCUSD',ETH:'ETHUSD',SOL:'SOLUSD',XAU:'PAXGUSD',BNB:'BNBUSD',
+    XRP:'XRPUSD',DOGE:'DOGEUSD',TON:'TONUSD',EURUSD:'FX',
+    ZEC:'ZECUSD',TRUMP:'TRUMPUSD',WLD:'WLDUSD',LINK:'LINKUSD',SUI:'SUIUSD',
+    PENGU:'PENGUUSD',FIL:'FILUSD',ARB:'ARBUSD',NEAR:'NEARUSD',ADA:'ADAUSD',
+    AVAX:'AVAXUSD',HBAR:'HBARUSD'};
 
   // ---- состояние в localStorage по telegram user id ----
   function uid(){ return (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? String(tg.initDataUnsafe.user.id) : 'anon'; }
@@ -308,7 +308,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       ()=>fetch('https://api.coinbase.com/v2/exchange-rates?currency=EUR').then(r=>r.json()).then(d=>1/parseFloat(d.data.rates.USD))
     ] : [
       ()=>fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol='+code).then(r=>r.json()).then(d=>parseFloat(d.price)),
-      ()=>fetch('https://api.coinbase.com/v2/prices/'+code.replace('USDT','')+'-USD/spot').then(r=>r.json()).then(d=>parseFloat(d.data.amount))
+      ()=>fetch('https://api.coinbase.com/v2/prices/'+code.replace('USD','')+'-USD/spot').then(r=>r.json()).then(d=>parseFloat(d.data.amount))
     ];
     for(const f of fns){ try{ const v=await f(); if(v && isFinite(v) && v>0) return v; }catch(e){} }
     return null;
@@ -780,6 +780,6 @@ select:focus,input:focus{border-color:var(--gold2)}
   if(!tg){ $('srcNote').textContent='открыто в браузере — Telegram-функции недоступны'; }
 })();
 </script>
-<div class="card"><b>Торгуйте в Walt вместе с ИИ-ассистентом</b><div class="note">Подключите ассистента: главный экран Walt → «Connect AI agent» → выберите Mira. Ссылка партнёрская: организатор может получить вознаграждение от партнёра — это не влияет на содержание материала и не является рекомендацией.</div><a class="btn" href="https://t.me/walt/start?startapp=ref-3-4DXjUxfDxm4">Открыть Walt</a><a class="btn btn2" href="https://t.me/mira?start=ref_5170284114">Спросить у Mira</a><div class="note" style="margin-top:10px">Mira — ИИ-ассистент проекта «Дом старейшин»: разбор сделки, риск-рамка, сигналы по вашим позициям. По ссылке вы получаете +30 🪙 на баланс Mira, а проект «Дом старейшин» — бонусы от вашей подписки.</div></div>
+<a class="btn btn2" href="https://t.me/mira?start=ref_5170284114">Спросить у Mira</a><div class="note" style="margin-top:10px">Mira — ИИ-ассистент проекта «Дом старейшин»: разбор сделки, риск-рамка, сигналы по вашим позициям. По ссылке вы получаете +30 🪙 на баланс Mira, а проект «Дом старейшин» — бонусы от вашей подписки.</div></div>
 </body>
 </html>
