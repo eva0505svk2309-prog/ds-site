@@ -84,7 +84,7 @@ function isFx(code) {
 
 // ---- Yahoo Finance: тикеры, которых нет на Binance (US100, SPY, NVDA, ANT, ALGO...) ----
 const YAHOO_MAP = {
-  "US100": "^GSPC", "SPY": "SPY", "NVDA": "NVDA", "ANT": "ANT", // ref only, не котировка Walt
+  "US100": "^NDX", "SPY": "SPY", "NVDA": "NVDA", "ANT": "ANT", // US100 = Nasdaq-100 (^NDX), не S&P 500
   "ALGO": "ALGO",
   "TRUMP": "TRUMP", "DOGE": "DOGE", "WTI": "CL=F", "BRENTOIL": "BZ=F",
   "NATGAS": "NG=F", "XAG": "SI=F", "XAU": "GC=F", "PAXG": "GC=F",
