@@ -778,7 +778,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       try{ tg.sendData(txt); if(l.id) S.sentBot[l.id]=Date.now(); save(S); $('bChat').innerHTML='Sent to the bot ✓'; return; }catch(e){}
     }
     // fallback: deep link
-    const v=Math.round(l.pnl); const url='https://t.me/dom_stareishin_ai?start=sim_'+l.sym+'_'+(v<0?'m':'')+Math.abs(v);
+    const v=Math.round(l.pnl); const url='https://t.me/dom_stareishin_en_ai?start=sim_'+l.sym+'_'+(v<0?'m':'')+Math.abs(v);
     if(tg && tg.openTelegramLink){ tg.openTelegramLink(url); } else { window.open(url,'_blank'); }
   }
   $('bChat').onclick=toBot;
