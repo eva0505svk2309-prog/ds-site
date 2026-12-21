@@ -92,7 +92,8 @@ const YAHOO_MAP = {
   "XPT": "PL=F", "XPD": "PA=F", "US10Y": "^TNX", "USELESS": "USELESS",
   "PUMP": "PUMP-USD", "ZEC": "ZEC-USD", "WLD": "WLD-USD", "LINK": "LINK-USD",
   "PENGU": "PENGU-USD", "SUI": "SUI-USD", "FIL": "FIL-USD", "ARB": "ARB-USD",
-  "MSTR": "MSTR", "COIN": "COIN", "HOOD": "HOOD", "PLTR": "PLTR", "AMD": "AMD"
+  "MSTR": "MSTR", "COIN": "COIN", "HOOD": "HOOD", "PLTR": "PLTR", "AMD": "AMD",
+  "NBIS": "NBIS-USD", "1000NOT": "NOT-USD", "NOT": "NOT-USD"
 };
 function yahooSymbol(sym) {
   const s = String(sym || "").toUpperCase();
