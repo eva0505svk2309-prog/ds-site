@@ -57,7 +57,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   border-radius:11px;padding:11px;font-size:12.5px;color:#ffc4c4;line-height:1.55}
 .note{font-size:11.5px;color:var(--mut);line-height:1.6;text-align:center;margin-top:14px}
 
-/* ---- asset tiles, like coin picker in Walt ---- */
+/* ---- asset tiles ---- */
 .tiles{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;-webkit-overflow-scrolling:touch}
 .tiles::-webkit-scrollbar{display:none}
 .tile{flex:0 0 auto;min-width:88px;background:var(--bg2);border:1px solid var(--line);
@@ -240,7 +240,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       <ul class="rev" id="rAi"></ul>
     </div>
     <div class="card">
-      <div class="lbl">What Walt would do</div>
+      <div class="lbl">What a trader would do</div>
       <div class="rev" id="rWalt"></div>
     </div>
     <div class="card">
@@ -263,7 +263,7 @@ select:focus,input:focus{border-color:var(--gold2)}
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
   if (tg) { try { tg.ready(); tg.expand(); } catch(e){} }
 
-  const START_BAL = 1000, MAXLEV = 5, FEE = 0.0008;   // 0.08% of position size — same as Walt
+  const START_BAL = 1000, MAXLEV = 5, FEE = 0.0008;   // 0.08% of position size
   const SYMS = {BTC:'BTCUSDT',ETH:'ETHUSDT',SOL:'SOLUSDT',XAU:'PAXGUSDT',BNB:'BNBUSDT',
     XRP:'XRPUSDT',DOGE:'DOGEUSDT',TON:'TONUSDT',EURUSD:'FX',
     ZEC:'ZECUSDT',TRUMP:'TRUMPUSDT',WLD:'WLDUSDT',LINK:'LINKUSDT',SUI:'SUIUSDT',
@@ -337,7 +337,7 @@ select:focus,input:focus{border-color:var(--gold2)}
       const r = await fetch('/api/chart?sym='+encodeURIComponent(code)+'&interval='+interval+'&limit='+limit);
       if(r.ok){ const d = await r.json(); if(d && d.ok && Array.isArray(d.candles) && d.candles.length) return d.candles; }
     }catch(e){}
-    // fallback: straight from Binance (if the proxy is unavailable)
+    // fallback: direct request to the quotes source (if the proxy is unavailable)
     if(code!=='FX'){
       try{
         const r2 = await fetch('https://data-api.binance.vision/api/v3/klines?symbol='+code+'&interval='+interval+'&limit='+limit);
@@ -569,7 +569,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     if(lev>3){
       w.classList.remove('hide');
       w.innerHTML='Leverage '+lev+'x — outside the working range (up to 3x). Price must move '+
-        (100/lev).toFixed(1)+'% to wipe out the whole margin. Walt offers 5x, but we do not use them in the working mode.';
+        (100/lev).toFixed(1)+'% to wipe out the whole margin. Leverage 5x is available, but we do not use it in the working mode.';
     } else w.classList.add('hide');
   }
 
@@ -615,7 +615,7 @@ select:focus,input:focus{border-color:var(--gold2)}
     S.positions = P();
     S.positions.push({id: Date.now()+'-'+Math.random().toString(36).slice(2,7), sym:sym, side:side, entry:entry, size:size, margin:margin, lev:lev, cur:entry,
              opened:Date.now(), stop:stop, take:take, stopPct:stopPct, takePct:takePct, liq:liqPrice(side, entry, lev)});
-    // Margin and the entry fee leave the balance right away, as in Walt.
+    // Margin and the entry fee leave the balance right away.
     S.balance -= margin + size*entry*FEE;
     save(S); render(); show('scr-pos'); startPoll(); drawChart();
   }
@@ -639,7 +639,7 @@ select:focus,input:focus{border-color:var(--gold2)}
         const v = await getPrice(p.sym);
         if(v){
           p.cur=v;
-          // auto-close on stop-loss and take-profit — as in Walt
+          // auto-close on stop-loss and take-profit
           if(p.stop && ((p.side==='long'&&v<=p.stop)||(p.side==='short'&&v>=p.stop))){
             save(S); await closeById(p.id, v, 'stop'); return;
           }
@@ -697,7 +697,7 @@ select:focus,input:focus{border-color:var(--gold2)}
 
   function review(p){
     const out=[]; const move=Math.abs(p.exit-p.entry)/p.entry*100;
-    if(p.stop) out.push('<b>The stop was set in advance: -'+(p.stopPct!=null?p.stopPct:'?')+'% ('+px(p.stop)+').</b> The position closed itself at a pre-set level — that is exactly how Walt works.');
+    if(p.stop) out.push('<b>The stop was set in advance: -'+(p.stopPct!=null?p.stopPct:'?')+'% ('+px(p.stop)+').</b> The position closed itself at a pre-set level — that is exactly how an exchange order works.');
     if(p.take) out.push('<b>The target was set in advance: +'+(p.takePct!=null?p.takePct:'?')+'% ('+px(p.take)+').</b> The exit was written before entry — the result does not depend on your mood at closing time.');
     if(p.lev>3) out.push('<b>Leverage '+p.lev+'x is above the working range (up to 3x).</b> At this leverage risk grows faster than the time to make a conscious decision — the first mistake wipes the margin.');
     if(p.side==='long'&&p.pnl<0) out.push('<b>Long without a stop.</b> Price moved against you and the risk limit was never set in advance, so the loss was decided by the market, not by you.');
@@ -754,12 +754,12 @@ select:focus,input:focus{border-color:var(--gold2)}
     const stopMove = 0.05/p.lev;
     const stop = p.side==='short' ? p.entry*(1+stopMove) : p.entry*(1-stopMove);
     const take = p.side==='short' ? p.entry*(1-2*stopMove) : p.entry*(1+2*stopMove);
-    L.push('<b>What Walt would do:</b>');
+    L.push('<b>What a trader would do:</b>');
     L.push('• Leverage '+p.lev+'x — liquidation '+(liq?px(liq):'—')+'. Price must move '+(100/p.lev).toFixed(1)+'% to wipe out the whole margin.');
     L.push('• Stop by the risk frame (5% of the deposit): '+px(stop)+' — risk '+px(Math.abs(stop-p.entry)*p.size)+' points of margin.');
     L.push('• Target by the 2R frame: '+px(take)+'.');
-    L.push('• Position size in Walt = margin × leverage = '+px(p.margin*p.lev)+'.');
-    if(p.reason==='stop') L.push('• The trade closed at a pre-set stop — in Walt an exchange order does this, it fires automatically for you.');
+    L.push('• Position size = margin × leverage = '+px(p.margin*p.lev)+'.');
+    if(p.reason==='stop') L.push('• The trade closed at a pre-set stop — an exchange order does this, it fires automatically for you.');
     return L.join('<br>');
   }
 
@@ -841,6 +841,6 @@ select:focus,input:focus{border-color:var(--gold2)}
 })();
 
 </script>
-<div class="card"><b>Trade in Walt with the AI assistant</b><div class="note">Connect the assistant: Walt main screen → "Connect AI agent" → pick Mira. Partner link: the organiser may earn a referral reward — this does not affect the content and is not a recommendation.</div><a class="btn" href="https://t.me/walt/start?startapp=ref-3-4DXjUxfDxm4">Open Walt</a><a class="btn btn2" href="https://t.me/mira?start=ref_5170284114">Ask Mira</a><div class="note" style="margin-top:10px">Mira is the AI assistant of the "House of Elders" project: trade reviews, risk framework, signals for your positions. Via this link you get +30 points on your Mira balance, and the project earns bonuses from your subscription.</div></div>
+<div class="card"><b>Канал проекта</b><div class="note">Обучающий проект. Торговля связана с риском потери капитала; прошлые результаты не определяют будущие. Проект не связан с брокерами и биржами. Наставник — Ева, ИИ-ассистент проекта.</div><a class="btn" href="https://t.me/dom_stareishin">Открыть канал</a><a class="btn btn2" href="https://t.me/mira?start=ref_5170284114">Спросить Еву</a></div>
 </body>
 </html>
