@@ -655,7 +655,7 @@ const server = http.createServer(function (req, res) {
   }
   if (req.method === "GET" && req.url.indexOf("/api/price") === 0) {
     const u = new URL(req.url, "http://x");
-    const sym = u.searchParams.get("sym") || "";
+    const sym = u.searchParams.get("sym") || u.searchParams.get("symbol") || "";
     getPrice(sym).then(function (v) {
       if (!v) { res.writeHead(404, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: false })); return; }
       res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" });
@@ -679,7 +679,7 @@ const server = http.createServer(function (req, res) {
   }
   if (req.method === "GET" && req.url.indexOf("/api/chart") === 0) {
     const u = new URL(req.url, "http://x");
-    const sym = u.searchParams.get("sym") || "";
+    const sym = u.searchParams.get("sym") || u.searchParams.get("symbol") || "";
     const limit = Math.max(10, Math.min(300, parseInt(u.searchParams.get("limit") || "90", 10) || 90));
     const interval = (u.searchParams.get("interval") || "1m").replace(/[^a-z0-9]/gi, "") || "1m";
     getCandles(sym, limit, interval).then(function (candles) {
